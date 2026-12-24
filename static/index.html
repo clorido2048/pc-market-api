@@ -144,6 +144,8 @@
     display:flex; flex-direction:column; gap:14px;
     flex:1; min-height:0; overflow-y:auto; padding:16px 16px 24px;
   }
+  /* 避免内容超高时卡片被 flex 压缩，导致菜单底部被裁切 */
+  #profileMain > * { flex-shrink:0; }
   #profileMgmt { flex:1; min-height:0; overflow:auto; padding:16px; }
   #profileFavs, #profileHist { flex:1; min-height:0; overflow:auto; padding:16px; }
   .avatar {
@@ -165,8 +167,10 @@
     font-family:ui-monospace,Menlo,Consolas,monospace;
   }
   .pf-hero-info .sub { color:#666; font-size:12px; line-height:1.5; margin-top:4px; }
-  .pf-login { width:100%; margin:0; }
-  .pf-stats { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; }
+  .pf-login-mini {
+    flex-shrink:0; height:32px; padding:0 12px; font-size:12px; white-space:nowrap;
+  }
+  .pf-stats { display:grid; grid-template-columns:repeat(2,1fr); gap:8px; }
   .pf-stat {
     background:#FFFDF6; border:2px solid #111; border-radius:12px;
     box-shadow:2px 2px 0 #111; padding:10px 2px 8px; text-align:center; cursor:pointer;
@@ -410,7 +414,7 @@
   }
   .new-msg-tip.show { display:block; }
 
-  /* 底部导航：集市主页 / 消息中心 / 我买到的 / 用户主页（图标 + 文字） */
+  /* 底部导航：集市主页 / 消息中心 / 交易记录 / 用户主页（图标 + 文字） */
   .tabbar {
     position:fixed; bottom:0; left:0; right:0; height:60px; z-index:45;
     max-width:480px; margin:0 auto; background:#FFFDF6;
@@ -443,9 +447,9 @@
     font-size:10px; font-weight:700; line-height:17px; text-align:center;
     border:1px solid #111;
   }
-  /* 底部 Tab 页（消息中心 / 我买到的 / 用户主页）给底栏留出空间 */
+  /* 底部 Tab 页（消息中心 / 交易记录 / 用户主页）给底栏留出空间 */
   #chats, #orders, #adminView { padding-bottom:60px; }
-  /* 订单列表与状态标签（我买到的） */
+  /* 订单列表与状态标签（交易记录） */
   .list-item {
     display:flex; align-items:center; gap:10px; background:#FFFDF6;
     border:2px solid #111; border-radius:14px; box-shadow:3px 3px 0 #111;
@@ -495,7 +499,7 @@
 
 <div class="wrap"><div class="grid" id="grid"></div><div class="pager" id="pager"></div></div>
 
-<!-- 底部导航：集市主页 / 消息中心 / 我买到的 / 用户主页 -->
+<!-- 底部导航：集市主页 / 消息中心 / 交易记录 / 用户主页 -->
 <nav class="tabbar" id="tabbar" aria-label="底部导航">
   <button class="tabbar-btn active" id="tabHome" onclick="goHome()" aria-label="集市主页">
     <span class="tb-ico">
@@ -510,11 +514,11 @@
     </span>
     <span class="tb-label">消息中心</span>
   </button>
-  <button class="tabbar-btn" id="tabOrders" onclick="openMyOrders()" aria-label="我买到的">
+  <button class="tabbar-btn" id="tabOrders" onclick="openMyOrders()" aria-label="交易记录">
     <span class="tb-ico">
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8h12l1 12H5L6 8z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></svg>
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3z"/><path d="M9 8h6"/><path d="M9 12h6"/></svg>
     </span>
-    <span class="tb-label">我买到的</span>
+    <span class="tb-label">交易记录</span>
   </button>
   <button class="tabbar-btn" id="tabProfile" onclick="onUserBtn()" aria-label="用户主页">
     <span class="tb-ico">
@@ -567,17 +571,14 @@
         <div id="uidLine" style="display:none">我的 ID：<span id="uidText" style="font-family:monospace"></span></div>
         <div class="sub" id="profileSub">管理物品 · 收藏 · 订单</div>
       </div>
+      <button class="btn btn-primary pf-login-mini" id="loginEntryBtn" onclick="openLogin()">登录/注册</button>
     </div>
-    <button class="btn btn-primary pf-login" id="loginEntryBtn" onclick="openLogin()">登录 / 注册</button>
     <div class="pf-stats">
       <div class="pf-stat" onclick="showMgmt()"><b id="statItems">0</b><span>我的发布</span></div>
       <div class="pf-stat" onclick="showFavs()"><b id="statFavs">0</b><span>收藏夹</span></div>
-      <div class="pf-stat" onclick="openMyOrders()"><b id="statBuy">0</b><span>我买到的</span></div>
-      <div class="pf-stat" onclick="openMySales()"><b id="statSell">0</b><span>我卖出的</span></div>
     </div>
     <div class="pf-menu" id="pfMenu" style="display:none">
       <div class="menu-row" onclick="showMgmt()"><div><div class="mr-title">📦 我的发布</div><div class="mr-sub">管理在售 / 已下架物品</div></div><span class="pf-arrow">›</span></div>
-      <div class="menu-row" onclick="showFavs()"><div><div class="mr-title">☆ 收藏夹</div><div class="mr-sub">我收藏的物品</div></div><span class="pf-arrow">›</span></div>
       <div class="menu-row" onclick="showHist()"><div><div class="mr-title">🕘 浏览历史</div><div class="mr-sub">最近看过的物品</div></div><span class="pf-arrow">›</span></div>
       <div class="menu-row" id="nickBtn" onclick="openNick()"><div><div class="mr-title">✏️ 修改昵称</div><div class="mr-sub">30 天可改一次</div></div><span class="pf-arrow">›</span></div>
       <div class="menu-row" id="adminEntry" style="display:none" onclick="renderAdmin()"><div><div class="mr-title">⚖️ 举报后台</div><div class="mr-sub">管理员处理举报</div></div><span class="pf-arrow">›</span></div>
@@ -645,7 +646,7 @@
   </div>
 </div>
 <div class="detail" id="orders">
-  <div class="detail-top"><button class="back" onclick="closeOrders()">←</button><div class="dt-title" id="ordersTitle">订单中心</div><button class="back" style="font-size:22px" onclick="closeOrders()">×</button></div>
+  <div class="detail-top"><button class="back" onclick="closeOrders()">←</button><div class="dt-title" id="ordersTitle">交易记录</div><button class="back" style="font-size:22px" onclick="closeOrders()">×</button></div>
   <div class="order-tabs">
     <button class="btn btn-ghost btn-sm" id="otab_all" onclick="setOrderTab('all')">全部</button>
     <button class="btn btn-ghost btn-sm" id="otab_buyer" onclick="setOrderTab('buyer')">我买到的</button>
@@ -1156,9 +1157,9 @@ async function buyNow() {
   } catch (e) { toast(e.message); }
 }
 function closeOrders() { document.getElementById('orders').classList.remove('show'); updateScrollLock(); }
-/* 底栏「我买到的」/ 用户主页「我卖出的」入口 */
+/* 底栏「交易记录」入口（订单页默认看全部） */
 function openOrdersTab(tab) {
-  if (!session) { openLogin('查看订单需先登录'); return; }
+  if (!session) { openLogin('查看交易记录需先登录'); return; }
   closeTabPages('orders');
   resetStack();
   orderDetail = null;
@@ -1166,14 +1167,13 @@ function openOrdersTab(tab) {
   updateScrollLock();
   setOrderTab(tab);
 }
-function openMyOrders() { openOrdersTab('buyer'); }
-function openMySales() { openOrdersTab('seller'); }
+function openMyOrders() { openOrdersTab('all'); }
 function setOrderTab(tab) {
   orderTab = tab;
   ['all', 'buyer', 'seller'].forEach(t =>
     document.getElementById('otab_' + t).classList.toggle('active', t === tab));
   const ot = document.getElementById('ordersTitle');
-  if (ot) ot.textContent = tab === 'buyer' ? '我买到的' : tab === 'seller' ? '我卖出的' : '订单中心';
+  if (ot) ot.textContent = tab === 'buyer' ? '我买到的' : tab === 'seller' ? '我卖出的' : '交易记录';
   renderOrders();
 }
 async function renderOrders() {
@@ -1386,19 +1386,16 @@ function hideViews(show) {
   });
 }
 function showProfileMain() { hideViews('profileMain'); syncLoginUI(); loadProfileStats(); }
-/* 用户主页统计：我的发布 / 收藏 / 我买到的 / 我卖出的 */
+/* 用户主页统计：我的发布 / 收藏 */
 async function loadProfileStats() {
   const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
   set('statFavs', favs.size);
   const mc = document.getElementById('favCount'); if (mc) mc.textContent = favs.size;
-  if (!session) { set('statItems', 0); set('statBuy', 0); set('statSell', 0); return; }
+  if (!session) { set('statItems', 0); return; }
   try {
-    const [mine, buyer, seller] = await Promise.all([
-      api('/api/items?mine=1'), api('/api/orders?role=buyer'), api('/api/orders?role=seller')]);
+    const mine = await api('/api/items?mine=1');
     const myItems = (mine.items || []).filter(i => i.seller && i.seller.id === session.id);
     set('statItems', myItems.length);
-    set('statBuy', (buyer.orders || []).length);
-    set('statSell', (seller.orders || []).length);
     const mi = document.getElementById('myCount'); if (mi) mi.textContent = myItems.length;
   } catch (e) {}
 }
@@ -1421,6 +1418,8 @@ function syncLoginUI() {
     document.getElementById('uidLine').style.display = 'none';
     if (tabP) tabP.classList.remove('logged');
   }
+  const sub = document.getElementById('profileSub');
+  if (sub) sub.style.display = logged ? '' : 'none';
 }
 function showProfile() {
   closeTabPages('profile');
