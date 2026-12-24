@@ -1212,19 +1212,37 @@ async function renderChatList() {
     : '<div class="empty">还没有会话，去商品详情点「联系卖家」</div>';
 }
 let convFromProduct = false;
+let convOpenSeq = 0;  /* 切换会话的请求序号：旧请求晚返回时直接丢弃，避免覆盖新会话 */
 async function openConv(id, fromProduct) {
+  const seq = ++convOpenSeq;
   convFromProduct = !!fromProduct;
   convId = id;
   const c = chatList.find(x => x.id === id);
   document.getElementById('ct_title').textContent = c ? c.item_name : '';
   document.getElementById('chatThread').classList.add('show');
   syncChatViewport();
+  syncTabbar();  /* 立刻隐藏底栏：底栏层级高于聊天页，加载期间不藏会盖住输入栏 */
   if (!fromProduct) document.getElementById('chats').classList.remove('show');
-  const local = loadLocalMsgs(id);
+  /* 切换会话时先把上一个会话的画面清掉：有本机缓存就先铺 B 的缓存，没有就显示加载中，
+     避免还显示着 A 的消息、等接口回来才刷成 B */
+  const local = loadLocalMsgs(id).slice().sort((a, b) => (a.id || 0) - (b.id || 0));
+  chatAtBottom = true; pendingNew = 0; hideNewMsgTip();
+  if (local.length) {
+    msgs = local;
+    renderMsgs(true);
+  } else {
+    msgs = [];
+    const box = document.getElementById('msgBox');
+    box.setAttribute('data-count', '0');
+    box.innerHTML = '<div class="empty">加载中…</div>';
+    box.scrollTop = 0;
+  }
   const r = await api('/api/conversations/' + id + '/messages');
+  if (seq !== convOpenSeq || convId !== id) return;  /* 已切到别的会话或已返回列表 */
   msgs = mergeMsgs(local, r.messages);
   saveLocalMsgs(id, msgs);
   await api('/api/conversations/' + id + '/read', { method: 'POST' });
+  if (seq !== convOpenSeq || convId !== id) return;
   chatAtBottom = true; pendingNew = 0; hideNewMsgTip();
   startRealtime(); startChatPolling();
   renderMsgs(true); renderChatList();
@@ -1232,6 +1250,7 @@ async function openConv(id, fromProduct) {
   syncChatViewport();
 }
 function backToChatList() {
+  convOpenSeq++;
   convId = null;
   chatAtBottom = true; pendingNew = 0; hideNewMsgTip();
   document.getElementById('chatThread').classList.remove('show');
