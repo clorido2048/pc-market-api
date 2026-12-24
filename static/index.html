@@ -553,7 +553,7 @@
     <div class="field"><label>描述（可选）</label><textarea id="f_desc"></textarea></div>
     <div class="modal-actions">
       <button class="btn btn-ghost" onclick="backFromPage()">取消</button>
-      <button class="btn btn-primary" onclick="submitPublish()">发布</button>
+      <button class="btn btn-primary" id="publishSubmit" onclick="submitPublish()">发布</button>
     </div>
   </div>
 </div>
@@ -625,7 +625,7 @@
     <button class="fav-btn" id="d_fav" onclick="toggleDetailFav()">★</button>
   </div>
   <div class="detail-body" id="detailBody"></div>
-  <div class="d-actions">
+  <div class="d-actions" id="d_actions">
     <button class="btn btn-ghost" onclick="contactSeller()">联系卖家</button>
     <button class="btn btn-primary" onclick="buyNow()">立即购买</button>
     <button class="btn btn-ghost" onclick="reportItem()">举报</button>
@@ -857,6 +857,13 @@ function goPage(p) { page = p; render(); window.scrollTo({ top: 0, behavior: 'sm
 async function openDetailById(id) {
   const it = await api('/api/items/' + id);
   detailItem = it; dGIdx = 0;
+  renderDetailBody(it);
+  pushPage('detail');
+  document.getElementById('detail').classList.add('show'); updateScrollLock();
+  if (session) api('/api/history/' + id, { method: 'POST' }).catch(() => {});
+}
+/* 渲染详情内容与底部操作栏：自己的物品显示 编辑 / 下架(上架) / 删除，他人显示 联系卖家 / 立即购买 / 举报 */
+function renderDetailBody(it) {
   const imgs = it.imgs || [];
   document.getElementById('detailBody').innerHTML = `
     <div class="d-gallery">
@@ -874,12 +881,61 @@ async function openDetailById(id) {
       <span class="tag cond">${escapeHTML(it.cond)}</span>
       <span class="tag">${escapeHTML(it.cat || '未分类')}</span>
     </div>
+    ${it.status === 'off' ? '<div style="margin-top:8px"><span class="tag off-tag">已下架</span></div>' : ''}
     <div style="font-size:13px;color:#555;margin-top:10px;line-height:1.6">${escapeHTML(it.desc || '暂无描述')}</div>`;
   document.getElementById('d_seller').textContent =
     `卖家：${it.seller ? it.seller.nick : '?'}（${it.seller ? it.seller.uid : ''}）· 浏览 ${it.views}`;
-  pushPage('detail');
-  document.getElementById('detail').classList.add('show'); updateScrollLock();
-  if (session) api('/api/history/' + id, { method: 'POST' }).catch(() => {});
+  const actions = document.getElementById('d_actions');
+  const isMine = !!(session && it.seller && it.seller.id === session.id);
+  actions.innerHTML = isMine
+    ? `<button class="btn btn-ghost" onclick="editFromDetail()">编辑</button>
+       <button class="btn" style="background:${it.status === 'on' ? '#fdf0e7' : '#e9f7ee'};color:${it.status === 'on' ? '#b45f1e' : '#0d7a3d'}" onclick="toggleFromDetail()">${it.status === 'on' ? '下架' : '上架'}</button>
+       <button class="btn btn-ghost" style="color:#c0392b" onclick="deleteFromDetail()">删除</button>`
+    : `<button class="btn btn-ghost" onclick="contactSeller()">联系卖家</button>
+       <button class="btn btn-primary" onclick="buyNow()">立即购买</button>
+       <button class="btn btn-ghost" onclick="reportItem()">举报</button>`;
+}
+/* 详情页：编辑自己的物品 */
+function editFromDetail() {
+  if (!detailItem) return;
+  const it = detailItem;
+  editingId = it.id; pendingImgs = (it.imgs || []).slice();
+  document.getElementById('m_title').textContent = '编辑物品';
+  document.getElementById('publishSubmit').textContent = '保存';
+  document.getElementById('f_name').value = it.name || '';
+  document.getElementById('f_model').value = it.model || '';
+  document.getElementById('f_price').value = it.price;
+  document.getElementById('f_desc').value = it.desc || '';
+  document.getElementById('f_cond').value = it.cond || '全新未拆封';
+  document.getElementById('f_imgs').value = '';
+  document.getElementById('f_thumbs').innerHTML = pendingImgs.map(u => `<img src="${escapeHTML(u)}">`).join('');
+  pushPage('modal');
+  document.getElementById('mask').classList.add('show'); updateScrollLock();
+}
+/* 详情页：上下架自己的物品 */
+async function toggleFromDetail() {
+  if (!detailItem) return;
+  const id = detailItem.id;
+  try { await api(`/api/items/${id}/toggle`, { method: 'POST' }); }
+  catch (e) { toast(e.message); return; }
+  toast(detailItem.status === 'on' ? '已下架' : '已上架');
+  render();
+  try {
+    detailItem = await api('/api/items/' + id);
+    dGIdx = 0; renderDetailBody(detailItem);
+  } catch (e) {}
+}
+/* 详情页：删除自己的物品 */
+async function deleteFromDetail() {
+  if (!detailItem) return;
+  const it = detailItem;
+  if (!confirm(`删除「${it.name}」？不可恢复`)) return;
+  try { await api(`/api/items/${it.id}`, { method: 'DELETE' }); }
+  catch (e) { toast(e.message); return; }
+  closeDetail();
+  detailItem = null;
+  render();
+  toast('已删除');
 }
 function gPrev() { if (dGIdx > 0) { dGIdx--; gShow(); } }
 function gNext() { if (detailItem && dGIdx < (detailItem.imgs || []).length - 1) { dGIdx++; gShow(); } }
@@ -912,6 +968,7 @@ async function openPublish() {
   if (!session) { openLogin('发布需先登录'); return; }
   editingId = null; pendingImgs = [];
   document.getElementById('m_title').textContent = '发布物品';
+  document.getElementById('publishSubmit').textContent = '发布';
   document.getElementById('mask').classList.add('show'); updateScrollLock();
   ['f_name','f_model','f_price','f_desc'].forEach(i => document.getElementById(i).value = '');
   document.getElementById('f_imgs').value = '';
@@ -927,13 +984,27 @@ async function submitPublish() {
     cond: document.getElementById('f_cond').value,
     desc: document.getElementById('f_desc').value.trim(),
     imgs: pendingImgs };
+  const wasEdit = !!editingId;
+  const editId = editingId;
   try {
     if (editingId) await api('/api/items/' + editingId, { method: 'PATCH', body: JSON.stringify(body) });
     else await api('/api/items', { method: 'POST', body: JSON.stringify(body) });
   } catch (e) { toast(e.message); return; }
+  editingId = null;
   document.getElementById('mask').classList.remove('show'); updateScrollLock();
-  await render(); showMyItems();
-  toast('发布成功');
+  if (pageStack[pageStack.length - 1] === 'modal') pageStack.pop();
+  await render();
+  if (wasEdit && document.getElementById('detail').classList.contains('show')) {
+    /* 从详情页进入的编辑：刷新详情内容，不跳出详情页 */
+    try {
+      detailItem = await api('/api/items/' + editId);
+      dGIdx = 0; renderDetailBody(detailItem);
+    } catch (e) {}
+    toast('已保存');
+  } else {
+    showMyItems();
+    toast('发布成功');
+  }
 }
 async function previewImgs(input) {
   for (const f of [...input.files]) {
