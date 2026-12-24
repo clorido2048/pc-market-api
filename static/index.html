@@ -666,7 +666,7 @@
   <div class="modal" style="width:360px">
     <h3 id="loginTitle">登录</h3>
     <div class="login-hint" id="loginHint">请先登录</div>
-    <div class="field"><label>手机号</label><input id="lg_phone" inputmode="numeric" maxlength="11" placeholder="11 位手机号"></div>
+    <div class="field"><label>手机号</label><input id="lg_phone" inputmode="numeric" maxlength="11" placeholder="11 位手机号" autocomplete="off"></div>
     <div class="field" id="nickField" style="display:none"><label>昵称（自选，随时可改；ID 随账号生成不可改）</label><input id="lg_nick" maxlength="12" placeholder="如：矿海老玩家"></div>
     <div class="field" id="pwdField"><label>密码</label><input id="lg_pwd" type="password" placeholder="6 位以上" autocomplete="off"></div>
     <div class="field" id="pwdConfirmField" style="display:none"><label>确认密码</label><input id="lg_pwd2" type="password" placeholder="再输一次" autocomplete="off"></div>
@@ -770,6 +770,7 @@ async function loginSubmit() {
     { method: 'POST', body: JSON.stringify(body) }); }
   catch (e) { alert(e.message); return; }
   document.getElementById('loginMask').classList.remove('show');
+  clearLoginForm(); /* 清空账号密码并退出密码框模式，避免浏览器弹「保存密码」 */
   await loadMe(); await loadItems();
   toast(loginMode === 'register' ? '注册成功（已自动登录）' : '登录成功');
   hideProfile();  /* 登录后回首页，底栏消息入口立即可用 */
@@ -778,6 +779,7 @@ async function logout() {
   if (!confirm('退出当前账号？')) return;
   try { await api('/api/auth/logout', { method: 'POST' }); } catch (e) {}
   session = null; favs = new Set(); stopRealtime();
+  clearLoginForm();
   showProfileMain();
   updateScrollLock();
   toast('已退出登录');
@@ -1368,7 +1370,7 @@ function popPage() {
   if (p === 'detail') document.getElementById('detail').classList.remove('show');
   else if (p === 'profile') document.getElementById('profile').classList.remove('show');
   else if (p === 'modal') document.getElementById('mask').classList.remove('show');
-  else if (p === 'login') document.getElementById('loginMask').classList.remove('show');
+  else if (p === 'login') { document.getElementById('loginMask').classList.remove('show'); clearLoginForm(); }
   else if (p === 'nick') document.getElementById('nickMask').classList.remove('show');
   else if (p === 'chats') document.getElementById('chats').classList.remove('show');
   else if (p === 'orders') document.getElementById('orders').classList.remove('show');
@@ -1433,8 +1435,27 @@ function toast(msg) {
   t.textContent = msg; t.classList.add('show');
   clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
 }
+/* 登录表单防浏览器记密码：非登录状态把密码框还原为普通输入并清空，
+   打开登录弹窗时再切回 password；登录成功/退出/关闭弹窗立即清空。 */
+function setLoginSecretMode(on) {
+  ['lg_pwd', 'lg_pwd2'].forEach(id => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.type = on ? 'password' : 'text';
+    if (!on) el.value = '';
+  });
+}
+function clearLoginForm() {
+  setLoginSecretMode(false);
+  ['lg_phone', 'lg_nick'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.value = '';
+  });
+}
 function openLogin(hint) {
   if (hint) toast(hint);
+  clearLoginForm();
+  setLoginSecretMode(true);
   loginMode = 'login';
   document.getElementById('loginTitle').textContent = '登录';
   document.getElementById('lgSubmit').textContent = '登录';
@@ -1444,7 +1465,11 @@ function openLogin(hint) {
   pushPage('login');
   document.getElementById('loginMask').classList.add('show'); updateScrollLock();
 }
-function closeLogin() { document.getElementById('loginMask').classList.remove('show'); updateScrollLock(); }
+function closeLogin() {
+  document.getElementById('loginMask').classList.remove('show');
+  clearLoginForm();
+  updateScrollLock();
+}
 
 /* ── demo HTML 兼容桥接（补齐 HTML onclick 引用的函数，BUG-01 阻断级修复） ── */
 function onUserBtn() { showProfile(); }
@@ -1454,7 +1479,7 @@ function goHome() {
   document.getElementById('searchInput').value = '';
   document.getElementById('sortSel').value = '';
   updateFilterBtn(); render(); window.scrollTo(0, 0);
-  syncTabbar();
+  updateScrollLock();  /* 关闭全屏页后必须解锁 body 滚动，否则首页划不动 */
 }
 function setSort(v) { sortMode = v; page = 1; render(); }
 function toggleFilter() {
@@ -1518,6 +1543,7 @@ function closeAllOverlays() {
 
 /* ── 启动 ── */
 (async function init() {
+  clearLoginForm();  /* 初始隐藏登录框的密码框，避免浏览器误判为待保存密码 */
   await loadMe();
   await render();
   showProfileMain();
