@@ -413,6 +413,13 @@
     cursor:pointer; z-index:5;
   }
   .new-msg-tip.show { display:block; }
+  .chat-del-btn {
+    flex-shrink:0; width:36px; height:36px; padding:0; margin:1px 0;
+    border:2px solid #111; border-radius:50%; background:#FFFDF6; color:#111;
+    box-shadow:1px 1px 0 #111; display:flex; align-items:center; justify-content:center;
+    cursor:pointer;
+  }
+  .chat-del-btn:active { background:#FFEFAF; box-shadow:none; transform:translate(1px,1px); }
 
   /* 底部导航：集市主页 / 消息中心 / 交易记录 / 用户主页（图标 + 文字） */
   .tabbar {
@@ -641,6 +648,9 @@
   <div class="detail-body" id="msgBox" onscroll="onMsgScroll()" style="display:flex;flex-direction:column;gap:8px;flex:1;min-height:0;overflow-y:auto"></div>
   <div class="chat-input-wrap">
     <button id="newMsgTip" class="new-msg-tip" onclick="scrollToLatest()">↓ 回到最新</button>
+    <button class="chat-del-btn" id="chatDelBtn" onclick="clearLocalChat()" title="清空本机聊天记录" aria-label="清空本机聊天记录">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>
+    </button>
     <input id="msgInput" placeholder="输入消息…" style="flex:1;height:38px;border:1px solid #d9dade;border-radius:19px;padding:0 14px;font-size:13px;outline:none" onkeydown="if(event.key==='Enter')sendMsg()">
     <button class="btn btn-primary btn-sm" onclick="sendMsg()">发送</button>
   </div>
@@ -742,7 +752,7 @@ const STATUS_TXT = { pending_pay: '待付款', pending_ship: '待发货·已托�
 async function loadItems() { items = (await api('/api/items')).items; }
 async function loadFavs() { if (session) favs = new Set((await api('/api/favorites')).items.map(i => i.id)); }
 async function loadMe() {
-  try { session = await api('/api/me'); accounts = [session]; await loadFavs(); startRealtime(); refreshMsgBadge(); }
+  try { session = await api('/api/me'); accounts = [session]; await loadFavs(); startRealtime(); refreshMsgBadge(); loadChatRetention(); }
   catch (e) { session = null; stopRealtime(); refreshMsgBadge(); }
   syncLoginUI();
 }
@@ -1083,10 +1093,64 @@ function startChatPolling() {
     if (inList) renderChatList().catch(() => {});
   }, 4000);
 }
+/* ── 聊天记录本地留存 ──
+ * 服务器只保留最近 N 天消息（定时清理），浏览器 localStorage 长期保存一份；
+ * 打开会话时把「本地缓存 + 服务端消息」按消息 id 合并，服务端已清理的旧消息仍能看到。
+ * 缓存按登录用户隔离，每个会话最多存最近 300 条。 */
+let chatRetentionDays = 7;
+const CHAT_CACHE_MAX = 300;
+function chatCacheKey(cid) { return 'pm_chat_v1_' + (session ? session.id : 0) + '_' + cid; }
+function loadLocalMsgs(cid) {
+  try {
+    const a = JSON.parse(localStorage.getItem(chatCacheKey(cid)) || '[]');
+    return Array.isArray(a) ? a : [];
+  } catch (e) { return []; }
+}
+function saveLocalMsgs(cid, list) {
+  if (!session || !cid) return;
+  const cut = (list || []).slice(-CHAT_CACHE_MAX);
+  try { localStorage.setItem(chatCacheKey(cid), JSON.stringify(cut)); }
+  catch (e) {
+    try { localStorage.setItem(chatCacheKey(cid), JSON.stringify(cut.slice(-100))); } catch (_) {}
+  }
+}
+function mergeMsgs(local, remote) {
+  const map = new Map();
+  (local || []).forEach(m => { if (m && m.id != null) map.set(m.id, m); });
+  (remote || []).forEach(m => { if (m && m.id != null) map.set(m.id, m); });  /* 服务端版本覆盖（已读状态等更新） */
+  return [...map.values()].sort((a, b) => (a.id || 0) - (b.id || 0));
+}
+function localLastMsg(cid) {
+  const a = loadLocalMsgs(cid);
+  return a.length ? a[a.length - 1] : null;
+}
+async function loadChatRetention() {
+  if (!session) return;
+  try {
+    const r = await api('/api/chat/retention');
+    if (r && r.days != null) chatRetentionDays = r.days;
+  } catch (e) {}
+}
+/* 清空本机聊天记录：只删浏览器这一份，服务器保留期内的消息重新打开仍会拉回 */
+function clearLocalChat() {
+  if (!convId || !session) return;
+  const tip = chatRetentionDays > 0
+    ? `清空本机聊天记录？\n服务器只保留最近 ${chatRetentionDays} 天的消息，清空后更早的记录将无法找回。`
+    : '清空本机聊天记录？清空后聊天记录将无法找回。';
+  if (!confirm(tip)) return;
+  try { localStorage.removeItem(chatCacheKey(convId)); } catch (e) {}
+  refreshMessages(convId).then(() => {
+    chatAtBottom = true; pendingNew = 0; hideNewMsgTip();
+    renderMsgs(true);
+    toast('已清空本机聊天记录');
+  }).catch(() => {});
+}
 async function refreshMessages(id) {
   if (!session || !id) return;
+  const local = loadLocalMsgs(id);
   const r = await api('/api/conversations/' + id + '/messages');
-  msgs = r.messages;
+  msgs = mergeMsgs(local, r.messages);
+  saveLocalMsgs(id, msgs);
   renderMsgs(false);
   await api('/api/conversations/' + id + '/read', { method: 'POST' });
 }
@@ -1123,7 +1187,14 @@ async function openChats() {
 }
 function closeChats() { document.getElementById('chats').classList.remove('show'); convId = null; updateScrollLock(); }
 async function renderChatList() {
-  chatList = (await api('/api/conversations')).conversations;
+  const res = (await api('/api/conversations')).conversations || [];
+  /* 服务端消息被定期清理后，用本地缓存的最后一条作为预览与排序依据 */
+  chatList = res.map(c => {
+    const lm = localLastMsg(c.id);
+    const lastMsg = c.last_message || (lm ? lm.content : '');
+    const lastAt = Math.max(c.last_at || 0, lm ? (lm.created_at || 0) : 0);
+    return { ...c, last_message: lastMsg, last_at: lastAt || c.last_at, created_at: c.created_at };
+  }).sort((a, b) => Math.max(b.last_at || 0, b.created_at || 0) - Math.max(a.last_at || 0, a.created_at || 0));
   document.getElementById('chatList').innerHTML = chatList.length
     ? chatList.map(c => `<div class="conv-card ${c.unread ? 'has-unread' : ''}" onclick="openConv(${c.id})">
         <div class="cc-top">
@@ -1143,8 +1214,10 @@ async function openConv(id, fromProduct) {
   document.getElementById('ct_title').textContent = c ? c.item_name : '';
   document.getElementById('chatThread').classList.add('show');
   if (!fromProduct) document.getElementById('chats').classList.remove('show');
+  const local = loadLocalMsgs(id);
   const r = await api('/api/conversations/' + id + '/messages');
-  msgs = r.messages;
+  msgs = mergeMsgs(local, r.messages);
+  saveLocalMsgs(id, msgs);
   await api('/api/conversations/' + id + '/read', { method: 'POST' });
   chatAtBottom = true; pendingNew = 0; hideNewMsgTip();
   startRealtime(); startChatPolling();
