@@ -490,7 +490,7 @@
   <button class="btn btn-primary btn-sm" onclick="openPublish()">发布</button>
   <button class="btn btn-ghost btn-sm" id="filterBtn" onclick="toggleFilter()">筛选</button>
 </div>
-<div class="searchbar"><div class="search"><input id="searchInput"></div><select id="sortSel" onchange="setSort(this.value)"><option value="">默认排序</option><option value="asc">价格低→高</option><option value="desc">价格高→低</option></select></div>
+<div class="searchbar"><div class="search"><input id="searchInput" autocomplete="off"></div><select id="sortSel" onchange="setSort(this.value)"><option value="">默认排序</option><option value="asc">价格低→高</option><option value="desc">价格高→低</option></select></div>
 <div id="filterPanel" style="display:none">
   <div style="font-size:13px;font-weight:600;margin-bottom:8px">物品种类</div>
   <div id="catChips" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px"></div>
@@ -539,8 +539,8 @@
 <div class="mask" id="mask">
   <div class="modal">
     <h3 id="m_title">发布物品</h3>
-    <div class="field"><label>物品名 *</label><input id="f_name" placeholder="如：华硕RTX 4070"></div>
-    <div class="field"><label>型号</label><input id="f_model" placeholder="如：RTX 4070 12G"></div>
+    <div class="field"><label>物品名 *</label><input id="f_name" placeholder="如：华硕RTX 4070" autocomplete="off"></div>
+    <div class="field"><label>型号</label><input id="f_model" placeholder="如：RTX 4070 12G" autocomplete="off"></div>
     <div class="field">
       <label>成色</label>
       <select id="f_cond">
@@ -651,7 +651,7 @@
     <button class="chat-del-btn" id="chatDelBtn" onclick="clearLocalChat()" title="清空本机聊天记录" aria-label="清空本机聊天记录">
       <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>
     </button>
-    <input id="msgInput" placeholder="输入消息…" style="flex:1;height:38px;border:1px solid #d9dade;border-radius:19px;padding:0 14px;font-size:16px;outline:none" onkeydown="if(event.key==='Enter')sendMsg()">
+    <input id="msgInput" placeholder="输入消息…" autocomplete="off" autocapitalize="off" spellcheck="false" style="flex:1;height:38px;border:1px solid #d9dade;border-radius:19px;padding:0 14px;font-size:16px;outline:none" onkeydown="if(event.key==='Enter')sendMsg()">
     <button class="btn btn-primary btn-sm" onclick="sendMsg()">发送</button>
   </div>
 </div>
@@ -678,9 +678,9 @@
     <h3 id="loginTitle">登录</h3>
     <div class="login-hint" id="loginHint">请先登录</div>
     <div class="field"><label>手机号</label><input id="lg_phone" inputmode="numeric" maxlength="11" placeholder="11 位手机号" autocomplete="off"></div>
-    <div class="field" id="nickField" style="display:none"><label>昵称（自选，随时可改；ID 随账号生成不可改）</label><input id="lg_nick" maxlength="12" placeholder="如：矿海老玩家"></div>
-    <div class="field" id="pwdField"><label>密码</label><input id="lg_pwd" type="password" placeholder="6 位以上" autocomplete="off"></div>
-    <div class="field" id="pwdConfirmField" style="display:none"><label>确认密码</label><input id="lg_pwd2" type="password" placeholder="再输一次" autocomplete="off"></div>
+    <div class="field" id="nickField" style="display:none"><label>昵称（自选，随时可改；ID 随账号生成不可改）</label><input id="lg_nick" maxlength="12" placeholder="如：矿海老玩家" autocomplete="off"></div>
+    <div class="field" id="pwdField"><label>密码</label><input id="lg_pwd" type="password" placeholder="6 位以上" autocomplete="new-password"></div>
+    <div class="field" id="pwdConfirmField" style="display:none"><label>确认密码</label><input id="lg_pwd2" type="password" placeholder="再输一次" autocomplete="new-password"></div>
     <div class="modal-actions">
       <button class="btn btn-ghost" onclick="backFromPage()">取消</button>
       <button class="btn btn-primary" id="lgSubmit" style="width:100%" onclick="loginSubmit()">登录</button>
@@ -699,7 +699,7 @@
 <div class="mask" id="nickMask">
   <div class="modal" style="width:360px">
     <h3>修改昵称</h3>
-    <div class="field"><label>新昵称（1-12 字）</label><input id="nk_nick" maxlength="12" placeholder="输入新昵称"></div>
+    <div class="field"><label>新昵称（1-12 字）</label><input id="nk_nick" maxlength="12" placeholder="输入新昵称" autocomplete="off"></div>
     <div id="nk_info" style="font-size:12px;color:#999;margin-bottom:10px"></div>
     <div class="modal-actions">
       <button class="btn btn-ghost" onclick="backFromNick()">取消</button>
