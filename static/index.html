@@ -626,7 +626,7 @@ async function loginSubmit() {
   document.getElementById('loginMask').classList.remove('show');
   await loadMe(); await loadItems();
   toast(loginMode === 'register' ? '注册成功（已自动登录）' : '登录成功');
-  showProfile();
+  hideProfile();  /* 登录后回首页，底栏消息入口立即可用 */
 }
 async function logout() {
   if (!confirm('退出当前账号？')) return;
