@@ -640,11 +640,11 @@
   <div class="d-seller" id="d_seller"></div>
 </div>
 <div class="detail" id="chats">
-  <div class="detail-top"><button class="back" onclick="closeChats()">←</button><div class="dt-title">消息中心</div><button class="back" style="font-size:22px" onclick="closeChats()">×</button></div>
+  <div class="detail-top"><button class="back" onclick="closeChats()">←</button><div class="dt-title">消息中心</div></div>
   <div class="detail-body" id="chatList"></div>
 </div>
 <div class="detail" id="chatThread" style="flex-direction:column;overflow:hidden">
-  <div class="detail-top"><button class="back" onclick="backToChatList()">←</button><div class="dt-title" id="ct_title"></div><button class="back" style="font-size:22px" onclick="backToChatList()">×</button></div>
+  <div class="detail-top"><button class="back" onclick="backToChatList()">←</button><div class="dt-title" id="ct_title"></div></div>
   <div class="detail-body" id="msgBox" onscroll="onMsgScroll()" style="display:flex;flex-direction:column;gap:8px;flex:1;min-height:0;overflow-y:auto"></div>
   <div class="chat-input-wrap">
     <button id="newMsgTip" class="new-msg-tip" onclick="scrollToLatest()">↓ 回到最新</button>
@@ -656,7 +656,7 @@
   </div>
 </div>
 <div class="detail" id="orders">
-  <div class="detail-top"><button class="back" onclick="closeOrders()">←</button><div class="dt-title" id="ordersTitle">交易记录</div><button class="back" style="font-size:22px" onclick="closeOrders()">×</button></div>
+  <div class="detail-top"><button class="back" onclick="closeOrders()">←</button><div class="dt-title" id="ordersTitle">交易记录</div></div>
   <div class="order-tabs">
     <button class="btn btn-ghost btn-sm" id="otab_all" onclick="setOrderTab('all')">全部</button>
     <button class="btn btn-ghost btn-sm" id="otab_buyer" onclick="setOrderTab('buyer')">我买到的</button>
@@ -665,7 +665,7 @@
   <div class="detail-body" id="orderList"></div>
 </div>
 <div class="detail" id="adminView" style="display:none">
-  <div class="detail-top"><button class="back" onclick="document.getElementById('adminView').classList.remove('show');showProfile()">←</button><div class="dt-title">举报后台</div><button class="back" style="font-size:22px" onclick="document.getElementById('adminView').classList.remove('show');showProfile()">×</button></div>
+  <div class="detail-top"><button class="back" onclick="document.getElementById('adminView').classList.remove('show');showProfile()">←</button><div class="dt-title">举报后台</div></div>
   <div class="detail-body" id="adminList"></div>
 </div>
 
