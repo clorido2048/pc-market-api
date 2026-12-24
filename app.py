@@ -125,8 +125,12 @@ def start_session(conn, user_id: int, response: Response):
         "INSERT INTO sessions(token,user_id,expires_at) VALUES(?,?,?)",
         (token, user_id, int(time.time()) + SESSION_TTL),
     )
+    # GitHub Pages(github.io) 与后端(railway.app) 属跨站，必须 SameSite=None; Secure
+    # 本地 HTTP 调试可设 COOKIE_SECURE=0 回退 lax
+    secure = os.environ.get("COOKIE_SECURE", "1") != "0"
     response.set_cookie(SESSION_COOKIE, token, httponly=True,
-                        samesite="lax", max_age=SESSION_TTL, path="/")
+                        samesite="none" if secure else "lax",
+                        secure=secure, max_age=SESSION_TTL, path="/")
 
 
 def user_dict(u) -> dict:
