@@ -1181,9 +1181,14 @@ async function openChats() {
   if (!session) { openLogin('查看消息需先登录'); return; }
   closeTabPages('chats');
   resetStack();
+  /* 先把消息中心盖上来再请求列表：否则关掉用户主页后要等接口返回才显示消息页，中间会闪出物品主页 */
+  const chatsEl = document.getElementById('chats');
+  const listEl = document.getElementById('chatList');
+  if (!listEl.innerHTML.trim()) listEl.innerHTML = '<div class="empty">加载中…</div>';
+  chatsEl.classList.add('show');
+  updateScrollLock();
   startRealtime(); startChatPolling();
-  await renderChatList();
-  document.getElementById('chats').classList.add('show'); updateScrollLock();
+  try { await renderChatList(); } catch (e) {}
 }
 function closeChats() { document.getElementById('chats').classList.remove('show'); convId = null; updateScrollLock(); }
 async function renderChatList() {
