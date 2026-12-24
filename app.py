@@ -4,10 +4,10 @@
   - 中间件在响应发出前显式 commit，不用「依赖退出时提交」承担写入可见性
   - SQLite check_same_thread=False + WAL + timeout=15
 """
-import time, secrets, json, os, uuid
+import time, secrets, json, os, uuid, asyncio
 from fastapi import FastAPI, Request, Response, Depends, HTTPException, File, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 import db
@@ -23,6 +23,27 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# ── 私信实时推送（SSE）────────────────────────────────────────────
+# 单实例进程内订阅表；前端另有 4 秒轮询兜底，兼容代理缓冲或断线重连
+SSE_QUEUES = {}   # user_id -> set[asyncio.Queue]
+MAIN_LOOP = None
+
+
+@app.on_event("startup")
+async def _capture_main_loop():
+    global MAIN_LOOP
+    MAIN_LOOP = asyncio.get_running_loop()
+
+
+def publish_event(user_ids, payload):
+    """线程安全地向指定在线用户推送事件（同步路由运行在线程池）"""
+    if not MAIN_LOOP or MAIN_LOOP.is_closed():
+        return
+    for uid in set(user_ids):
+        for q in list(SSE_QUEUES.get(uid, ())):
+            MAIN_LOOP.call_soon_threadsafe(q.put_nowait, payload)
+
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 UPLOAD_DIR = os.path.join(BASE_DIR, "uploads")
@@ -117,6 +138,30 @@ def require_admin(request: Request, conn=Depends(get_db)):
     if not u["is_admin"]:
         raise HTTPException(403, "需要管理员权限")
     return u
+
+
+@app.get("/api/events")
+async def sse_events(request: Request, u=Depends(require_user)):
+    """Server-Sent Events：新消息/新会话即时通知在线用户"""
+    q = asyncio.Queue()
+    SSE_QUEUES.setdefault(u["id"], set()).add(q)
+
+    async def stream():
+        try:
+            yield "event: hello\ndata: {}\n\n"
+            while True:
+                if await request.is_disconnected():
+                    break
+                try:
+                    payload = await asyncio.wait_for(q.get(), timeout=15)
+                    yield "event: message\ndata: " + json.dumps(payload, ensure_ascii=False) + "\n\n"
+                except asyncio.TimeoutError:
+                    yield ": ping\n\n"
+        finally:
+            SSE_QUEUES.get(u["id"], set()).discard(q)
+
+    return StreamingResponse(stream(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
 def start_session(conn, user_id: int, response: Response):
@@ -476,6 +521,9 @@ def open_conversation(body: ConvOpenIn, u=Depends(require_user), conn=Depends(ge
         "INSERT INTO conversations(item_id,buyer_id,seller_id,created_at) VALUES(?,?,?,?)",
         (body.item_id, buyer_id, seller_id, int(time.time())))
     conv = conn.execute("SELECT * FROM conversations WHERE id=?", (cur.lastrowid,)).fetchone()
+    conn.commit()
+    publish_event([seller_id], {"type": "new_conversation", "conv_id": conv["id"],
+                                "item_id": body.item_id})
     return {"ok": True, "conversation": conv_dict(conv, conn), "reused": False}
 
 
@@ -522,7 +570,13 @@ def send_message(conv_id: int, body: MsgIn, u=Depends(require_user), conn=Depend
         "INSERT INTO messages(conversation_id,sender_id,content,kind,created_at)"
         " VALUES(?,?,?,?,?)",
         (conv_id, u["id"], body.content, "text", int(time.time())))
-    # 发给对方的未读 +1（对方视角无需额外接口，unread 查询实时汇总）
+    conv = conn.execute("SELECT buyer_id, seller_id FROM conversations WHERE id=?",
+                        (conv_id,)).fetchone()
+    conn.commit()
+    # 实时通知买卖双方：对方刷新消息，未读角标也同步更新
+    publish_event([conv["buyer_id"], conv["seller_id"]],
+                  {"type": "new_message", "conv_id": conv_id,
+                   "msg_id": cur.lastrowid, "sender_id": u["id"]})
     return {"ok": True, "id": cur.lastrowid}
 
 

@@ -10,6 +10,7 @@
   * { margin:0; padding:0; box-sizing:border-box; }
   body { font-family:"PingFang SC","Microsoft YaHei",sans-serif; background:#f4f5f7; color:#222;
     -webkit-tap-highlight-color:transparent; /* 压掉手机点按时的灰色矩形闪烁 */
+    padding-bottom:66px; /* 给底部导航留位 */
 
   /* 顶部横栏：约1.5cm高（56px ≈ 1.47cm @96dpi） */
   .topbar {
@@ -327,6 +328,30 @@
   .v-badge { border:1.5px solid #111; background:#111; color:#fff; font-family:ui-monospace,Menlo,Consolas,monospace; font-size:10px; }
   .topbar .btn-sm { height:34px; }
   .d-seller { font-family:ui-monospace,Menlo,Consolas,monospace; font-size:11px; color:#666; }
+
+  /* 底部导航：仅消息中心图标 + 3 个预留功能位（纯图标，无文字） */
+  .tabbar {
+    position:fixed; bottom:0; left:0; right:0; height:58px; z-index:25;
+    max-width:480px; margin:0 auto; background:#FFFDF6;
+    border-top:2px solid #111; display:flex;
+  }
+  .tabbar-btn {
+    flex:1; border:none; background:none; cursor:pointer; display:flex;
+    align-items:center; justify-content:center; color:#111; font-family:inherit;
+  }
+  .tabbar-btn.slot { cursor:default; }
+  .tabbar-btn:not(.slot):active { background:#FFF3C4; }
+  .tabbar-btn .tb-ico {
+    display:inline-flex; align-items:center; justify-content:center;
+    width:42px; height:36px; border-radius:10px; position:relative;
+  }
+  .tabbar-btn.active .tb-ico { background:#D8F24A; border:2px solid #111; }
+  .msg-badge {
+    position:absolute; top:-6px; right:-8px; min-width:17px; height:17px;
+    padding:0 4px; border-radius:9px; background:#e54545; color:#fff;
+    font-size:10px; font-weight:700; line-height:17px; text-align:center;
+    border:1px solid #111;
+  }
   /* BUG-08：320px 窄屏顶栏防溢出（缩小 padding/gap/字号） */
   @media (max-width:360px){
     .topbar { padding:0 8px; gap:6px; }
@@ -358,6 +383,19 @@
 </div>
 
 <div class="wrap"><div class="grid" id="grid"></div><div class="pager" id="pager"></div></div>
+
+<!-- 底部导航：消息中心（纯图标）+ 3 个预留功能位 -->
+<nav class="tabbar" id="tabbar" aria-label="底部导航">
+  <button class="tabbar-btn" id="tabMsg" onclick="openChats()" aria-label="消息中心" title="消息中心">
+    <span class="tb-ico">
+      <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+      <span id="msgBadge" class="msg-badge" style="display:none"></span>
+    </span>
+  </button>
+  <button class="tabbar-btn slot" aria-hidden="true" tabindex="-1"></button>
+  <button class="tabbar-btn slot" aria-hidden="true" tabindex="-1"></button>
+  <button class="tabbar-btn slot" aria-hidden="true" tabindex="-1"></button>
+</nav>
 
 <!-- 发布/编辑弹窗 -->
 <div class="mask" id="mask">
@@ -539,6 +577,7 @@ let items = [];                 /* 商品（/api/items） */
 let favs = new Set();           /* 收藏 id 集合（/api/favorites） */
 let hist = [];                 /* 浏览历史 id 列表（/api/history） */
 let session = null;            /* 当前用户 {id,uid,nick,balance,is_admin} 或 null */
+let sse = null, chatTimer = null;  /* 私信实时推送 + 轮询兜底 */
 let accounts = [];             /* 兼容 demo：仅用于 uid 展示 */
 let detailItem = null, dGIdx = 0;
 let currentList = [];
@@ -557,8 +596,8 @@ const STATUS_TXT = { pending_pay: '待付款', pending_ship: '待发货·已托�
 async function loadItems() { items = (await api('/api/items')).items; }
 async function loadFavs() { if (session) favs = new Set((await api('/api/favorites')).items.map(i => i.id)); }
 async function loadMe() {
-  try { session = await api('/api/me'); accounts = [session]; await loadFavs(); }
-  catch (e) { session = null; }
+  try { session = await api('/api/me'); accounts = [session]; await loadFavs(); startRealtime(); refreshMsgBadge(); }
+  catch (e) { session = null; stopRealtime(); refreshMsgBadge(); }
 }
 
 /* ── 登录/注册（替换 demo 的 localStorage 假账号） ── */
@@ -592,7 +631,7 @@ async function loginSubmit() {
 async function logout() {
   if (!confirm('退出当前账号？')) return;
   try { await api('/api/auth/logout', { method: 'POST' }); } catch (e) {}
-  session = null; favs = new Set();
+  session = null; favs = new Set(); stopRealtime();
   document.getElementById('profile').classList.remove('show');
   resetStack(); render(); showProfileMain();
   toast('已退出登录');
@@ -760,6 +799,65 @@ async function previewImgs(input) {
   input.value = '';
 }
 
+/* ── 私信实时更新：SSE 推送 + 4 秒轮询兜底 ── */
+function stopRealtime() {
+  if (sse) { try { sse.close(); } catch (e) {} sse = null; }
+  if (chatTimer) { clearInterval(chatTimer); chatTimer = null; }
+}
+function setTabActive(on) {
+  const btn = document.getElementById('tabMsg');
+  if (btn) btn.classList.toggle('active', !!on);
+}
+async function refreshMsgBadge() {
+  const b = document.getElementById('msgBadge');
+  if (!session) { if (b) b.style.display = 'none'; return; }
+  try {
+    const r = await api('/api/conversations');
+    const n = (r.conversations || []).reduce((s, c) => s + (c.unread || 0), 0);
+    if (b) { b.textContent = n > 99 ? '99+' : n; b.style.display = n > 0 ? '' : 'none'; }
+  } catch (e) {}
+}
+function startRealtime() {
+  if (!session || sse || typeof EventSource === 'undefined') return;
+  try {
+    sse = new EventSource(API + '/api/events', { withCredentials: true });
+    sse.addEventListener('message', e => {
+      let d; try { d = JSON.parse(e.data); } catch (_) { return; }
+      if (d.type === 'new_message') {
+        refreshMsgBadge();
+        if (convId === d.conv_id && document.getElementById('chatThread').classList.contains('show')) {
+          refreshMessages(d.conv_id);
+        } else if (document.getElementById('chats').classList.contains('show')) {
+          renderChatList().catch(() => {});
+        }
+      } else if (d.type === 'new_conversation') {
+        refreshMsgBadge();
+        if (document.getElementById('chats').classList.contains('show')) renderChatList().catch(() => {});
+      }
+    });
+    sse.onerror = () => {};  /* 浏览器会自动重连 */
+  } catch (e) {}
+}
+function startChatPolling() {
+  if (chatTimer) return;
+  refreshMsgBadge();
+  chatTimer = setInterval(() => {
+    if (!session) { stopRealtime(); return; }
+    const inThread = document.getElementById('chatThread').classList.contains('show');
+    const inList = document.getElementById('chats').classList.contains('show');
+    refreshMsgBadge();
+    if (inThread && convId) refreshMessages(convId).catch(() => {});
+    if (inList) renderChatList().catch(() => {});
+  }, 4000);
+}
+async function refreshMessages(id) {
+  if (!session || !id) return;
+  const r = await api('/api/conversations/' + id + '/messages');
+  msgs = r.messages;
+  renderMsgs();
+  await api('/api/conversations/' + id + '/read', { method: 'POST' });
+}
+
 /* ── 消息中心（demo 无此模块，新增） ── */
 async function contactSeller() {
   if (!session) { openLogin('联系卖家需先登录'); return; }
@@ -777,10 +875,12 @@ async function contactSeller() {
   else { await openChats(); }
 }
 async function openChats() {
+  if (!session) { openLogin('查看消息需先登录'); return; }
+  startRealtime(); startChatPolling(); setTabActive(true);
   await renderChatList();
   document.getElementById('chats').classList.add('show'); updateScrollLock();
 }
-function closeChats() { document.getElementById('chats').classList.remove('show'); convId = null; updateScrollLock(); }
+function closeChats() { document.getElementById('chats').classList.remove('show'); convId = null; setTabActive(false); updateScrollLock(); }
 async function renderChatList() {
   chatList = (await api('/api/conversations')).conversations;
   document.getElementById('chatList').innerHTML = chatList.length
@@ -805,6 +905,7 @@ async function openConv(id, fromProduct) {
   const r = await api('/api/conversations/' + id + '/messages');
   msgs = r.messages;
   await api('/api/conversations/' + id + '/read', { method: 'POST' });
+  startRealtime(); startChatPolling(); setTabActive(true);
   renderMsgs(); renderChatList();
 }
 function backToChatList() {
@@ -818,6 +919,8 @@ function renderMsgs() {
     `<div style="max-width:75%;padding:8px 12px;border-radius:12px;font-size:13px;align-self:${m.sender_id === session.id ? 'flex-end' : 'flex-start'};background:${m.sender_id === session.id ? '#1a73e8' : '#fff'};color:${m.sender_id === session.id ? '#fff' : '#222'};border:${m.sender_id === session.id ? 'none' : '1px solid #eceef1'}">
       ${escapeHTML(m.content)}<div style="font-size:10px;opacity:.6;margin-top:3px">${escapeHTML(m.sender_nick)} · ${fmtTime(m.created_at)}</div></div>`).join('')
     || '<div class="empty">还没有消息，打个招呼吧</div>';
+  const box = document.getElementById('msgBox');
+  if (box) box.scrollTop = box.scrollHeight;
 }
 async function sendMsg() {
   const input = document.getElementById('msgInput');
@@ -826,8 +929,8 @@ async function sendMsg() {
   try { await api(`/api/conversations/${convId}/messages`, { method: 'POST', body: JSON.stringify({ content }) }); }
   catch (e) { toast(e.message); return; }
   input.value = '';
-  msgs = (await api('/api/conversations/' + convId + '/messages')).messages;
-  renderMsgs(); renderChatList();
+  await refreshMessages(convId);
+  renderChatList();
 }
 
 /* ── 订单中心（担保流水 + 状态机按钮） ── */
@@ -1063,8 +1166,7 @@ function addMenuEntries() {
       `<div id="pm_extra"></div>`);
   const box = document.getElementById('pm_extra');
   box.insertAdjacentHTML('beforeend',
-    `<div class="menu-row" onclick="openChats()"><div><div class="mr-title">✉ 消息中心</div><div class="mr-sub">与卖家的会话</div></div>›</div>
-     <div class="menu-row" onclick="orderDetail=null;document.getElementById('orders').classList.add('show');renderOrders()"><div><div class="mr-title">▤ 订单中心</div><div class="mr-sub">担保交易 / 物流</div></div>›</div>
+    `<div class="menu-row" onclick="orderDetail=null;document.getElementById('orders').classList.add('show');renderOrders()"><div><div class="mr-title">▤ 订单中心</div><div class="mr-sub">担保交易 / 物流</div></div>›</div>
      ${session && session.is_admin ? `<div class="menu-row" onclick="renderAdmin()"><div><div class="mr-title">⚖ 举报后台</div><div class="mr-sub">管理员处理举报</div></div>›</div>` : ''}`);
 }
 function syncLoginUI() {
@@ -1161,7 +1263,7 @@ function closeAllOverlays() {
   document.querySelectorAll('.mask.show').forEach(m => m.classList.remove('show'));
   document.querySelectorAll('.detail.show').forEach(d => d.classList.remove('show'));
   document.getElementById('profile').classList.remove('show');
-  pageStack = [];
+  pageStack = []; convId = null; setTabActive(false);
   updateScrollLock();
 }
 
