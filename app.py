@@ -534,18 +534,23 @@ def list_conversations(u=Depends(require_user), conn=Depends(get_db)):
         "SELECT c.*, i.name AS item_name, i.price AS item_price, seller.nick AS seller_nick,"
         " buyer.nick AS buyer_nick,"
         " (SELECT COUNT(*) FROM messages m WHERE m.conversation_id=c.id"
-        "   AND m.sender_id!=? AND m.read_at IS NULL) AS unread"
+        "   AND m.sender_id!=? AND m.read_at IS NULL) AS unread,"
+        " (SELECT m.content FROM messages m WHERE m.conversation_id=c.id"
+        "   ORDER BY m.id DESC LIMIT 1) AS last_message,"
+        " (SELECT m.created_at FROM messages m WHERE m.conversation_id=c.id"
+        "   ORDER BY m.id DESC LIMIT 1) AS last_at"
         " FROM conversations c"
         " JOIN items i ON i.id=c.item_id"
         " JOIN users seller ON seller.id=c.seller_id"
         " JOIN users buyer ON buyer.id=c.buyer_id"
         " WHERE c.buyer_id=? OR c.seller_id=?"
-        " ORDER BY c.created_at DESC",
+        " ORDER BY COALESCE(last_at, c.created_at) DESC, c.id DESC",
         (u["id"], u["id"], u["id"])).fetchall()
     return {"conversations": [{
         "id": r["id"], "item_id": r["item_id"], "item_name": r["item_name"],
         "item_price": r["item_price"], "seller_nick": r["seller_nick"],
-        "buyer_nick": r["buyer_nick"], "unread": r["unread"]} for r in rows]}
+        "buyer_nick": r["buyer_nick"], "unread": r["unread"],
+        "last_message": r["last_message"] or "", "last_at": r["last_at"]} for r in rows]}
 
 
 @app.get("/api/conversations/{conv_id}/messages")

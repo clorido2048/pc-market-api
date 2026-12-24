@@ -329,6 +329,38 @@
   .topbar .btn-sm { height:34px; }
   .d-seller { font-family:ui-monospace,Menlo,Consolas,monospace; font-size:11px; color:#666; }
 
+  /* 消息列表：会话卡片 */
+  #chatList { padding:14px; max-width:480px; margin:0 auto; }
+  .conv-card {
+    background:#FFFDF6; border:2px solid #111; border-radius:14px;
+    box-shadow:3px 3px 0 #111; padding:12px 14px; margin-bottom:12px;
+    cursor:pointer; display:flex; flex-direction:column; gap:6px;
+  }
+  .conv-card:active { background:#FFF3C4; }
+  .conv-card.has-unread { background:#FFFDE7; }
+  .cc-top { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+  .cc-name { font-size:14px; font-weight:900; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .cc-dot {
+    flex-shrink:0; min-width:20px; height:20px; padding:0 5px; border-radius:10px;
+    background:#e54545; color:#fff; font-size:11px; font-weight:800; line-height:16px;
+    text-align:center; border:2px solid #111;
+  }
+  .cc-preview { font-size:12px; color:#555; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .cc-seller { font-size:11px; color:#777; font-family:ui-monospace,Menlo,Consolas,monospace; }
+
+  /* 聊天输入栏 + 新消息提示（输入栏右上方） */
+  .chat-input-wrap {
+    position:relative; display:flex; gap:8px; padding:10px 14px;
+    background:#FFFDF6; border-top:2px solid #111; flex-shrink:0;
+  }
+  .new-msg-tip {
+    display:none; position:absolute; right:14px; bottom:calc(100% + 8px);
+    background:#D8F24A; color:#111; border:2px solid #111; border-radius:999px;
+    box-shadow:2px 2px 0 #111; padding:6px 12px; font-size:12px; font-weight:800;
+    cursor:pointer; z-index:5;
+  }
+  .new-msg-tip.show { display:block; }
+
   /* 底部导航：仅消息中心图标 + 3 个预留功能位（纯图标，无文字） */
   .tabbar {
     position:fixed; bottom:0; left:0; right:0; height:58px; z-index:25;
@@ -494,8 +526,9 @@
 </div>
 <div class="detail" id="chatThread" style="flex-direction:column;overflow:hidden">
   <div class="detail-top"><button class="back" onclick="backToChatList()">←</button><div class="dt-title" id="ct_title"></div><button class="back" style="font-size:22px" onclick="backToChatList()">×</button></div>
-  <div class="detail-body" id="msgBox" style="display:flex;flex-direction:column;gap:8px;flex:1;min-height:0;overflow-y:auto"></div>
-  <div style="display:flex;gap:8px;padding:10px 14px;background:#fff;border-top:1px solid #e5e6eb;flex-shrink:0">
+  <div class="detail-body" id="msgBox" onscroll="onMsgScroll()" style="display:flex;flex-direction:column;gap:8px;flex:1;min-height:0;overflow-y:auto"></div>
+  <div class="chat-input-wrap">
+    <button id="newMsgTip" class="new-msg-tip" onclick="scrollToLatest()">↓ 回到最新</button>
     <input id="msgInput" placeholder="输入消息…" style="flex:1;height:38px;border:1px solid #d9dade;border-radius:19px;padding:0 14px;font-size:13px;outline:none" onkeydown="if(event.key==='Enter')sendMsg()">
     <button class="btn btn-primary btn-sm" onclick="sendMsg()">发送</button>
   </div>
@@ -589,6 +622,7 @@ let selHist = new Set(), guestHist = [];
 let loginMode = 'login';
 let editingId = null, pendingImgs = [];
 let chatList = [], convId = null, msgs = [];
+let chatAtBottom = true, pendingNew = 0, msgRendering = false;
 let orderTab = 'all', orderDetail = null;
 const STATUS_TXT = { pending_pay: '待付款', pending_ship: '待发货·已托管',
   pending_receive: '待收货·已托管', completed: '已完成', cancelled: '已取消', refunded: '已退款' };
@@ -598,6 +632,7 @@ async function loadFavs() { if (session) favs = new Set((await api('/api/favorit
 async function loadMe() {
   try { session = await api('/api/me'); accounts = [session]; await loadFavs(); startRealtime(); refreshMsgBadge(); }
   catch (e) { session = null; stopRealtime(); refreshMsgBadge(); }
+  syncLoginUI();
 }
 
 /* ── 登录/注册（替换 demo 的 localStorage 假账号） ── */
@@ -854,7 +889,7 @@ async function refreshMessages(id) {
   if (!session || !id) return;
   const r = await api('/api/conversations/' + id + '/messages');
   msgs = r.messages;
-  renderMsgs();
+  renderMsgs(false);
   await api('/api/conversations/' + id + '/read', { method: 'POST' });
 }
 
@@ -884,13 +919,13 @@ function closeChats() { document.getElementById('chats').classList.remove('show'
 async function renderChatList() {
   chatList = (await api('/api/conversations')).conversations;
   document.getElementById('chatList').innerHTML = chatList.length
-    ? chatList.map(c => `<div class="list-item" onclick="openConv(${c.id})">
-        <img src="" style="visibility:hidden">
-        <div style="flex:1;min-width:0">
-          <div style="font-size:14px;font-weight:600">${escapeHTML(c.item_name)} · ${escapeHTML(c.seller_nick)}</div>
-          <div style="font-size:12px;color:#888;margin-top:4px">${c.unread ? `你有 ${c.unread} 条未读` : '暂无新消息'}</div>
+    ? chatList.map(c => `<div class="conv-card ${c.unread ? 'has-unread' : ''}" onclick="openConv(${c.id})">
+        <div class="cc-top">
+          <div class="cc-name">${escapeHTML(c.item_name)}</div>
+          ${c.unread ? `<span class="cc-dot">${c.unread > 99 ? '99+' : c.unread}</span>` : ''}
         </div>
-        ${c.unread ? `<span class="badge">${c.unread}</span>` : ''}
+        <div class="cc-preview">${escapeHTML(c.last_message || '还没有消息，打个招呼吧')}</div>
+        <div class="cc-seller">卖家：${escapeHTML(c.seller_nick || '')}</div>
       </div>`).join('')
     : '<div class="empty">还没有会话，去商品详情点「联系卖家」</div>';
 }
@@ -905,22 +940,59 @@ async function openConv(id, fromProduct) {
   const r = await api('/api/conversations/' + id + '/messages');
   msgs = r.messages;
   await api('/api/conversations/' + id + '/read', { method: 'POST' });
+  chatAtBottom = true; pendingNew = 0; hideNewMsgTip();
   startRealtime(); startChatPolling(); setTabActive(true);
-  renderMsgs(); renderChatList();
+  renderMsgs(true); renderChatList();
 }
 function backToChatList() {
   convId = null;
+  chatAtBottom = true; pendingNew = 0; hideNewMsgTip();
   document.getElementById('chatThread').classList.remove('show');
   if (!convFromProduct) document.getElementById('chats').classList.add('show');
   renderChatList();
 }
-function renderMsgs() {
-  document.getElementById('msgBox').innerHTML = msgs.map(m =>
+function showNewMsgTip() {
+  const tip = document.getElementById('newMsgTip');
+  if (tip) { tip.textContent = '↓ ' + (pendingNew > 0 ? pendingNew + ' 条新消息' : '回到最新'); tip.classList.add('show'); }
+}
+function hideNewMsgTip() {
+  const tip = document.getElementById('newMsgTip');
+  if (tip) tip.classList.remove('show');
+}
+function scrollToLatest() {
+  const box = document.getElementById('msgBox');
+  if (box) box.scrollTop = box.scrollHeight;
+  chatAtBottom = true; pendingNew = 0; hideNewMsgTip();
+}
+function onMsgScroll() {
+  if (msgRendering) return;
+  const box = document.getElementById('msgBox');
+  if (!box) return;
+  const near = box.scrollHeight - box.scrollTop - box.clientHeight <= 60;
+  chatAtBottom = near;
+  if (near) { pendingNew = 0; hideNewMsgTip(); }
+}
+function renderMsgs(forceBottom) {
+  const box = document.getElementById('msgBox');
+  if (!box) return;
+  const oldCount = Number(box.getAttribute('data-count') || 0);
+  const oldTop = box.scrollTop;
+  const oldHeight = box.scrollHeight;
+  msgRendering = true;
+  box.innerHTML = msgs.map(m =>
     `<div style="max-width:75%;padding:8px 12px;border-radius:12px;font-size:13px;align-self:${m.sender_id === session.id ? 'flex-end' : 'flex-start'};background:${m.sender_id === session.id ? '#1a73e8' : '#fff'};color:${m.sender_id === session.id ? '#fff' : '#222'};border:${m.sender_id === session.id ? 'none' : '1px solid #eceef1'}">
       ${escapeHTML(m.content)}<div style="font-size:10px;opacity:.6;margin-top:3px">${escapeHTML(m.sender_nick)} · ${fmtTime(m.created_at)}</div></div>`).join('')
     || '<div class="empty">还没有消息，打个招呼吧</div>';
-  const box = document.getElementById('msgBox');
-  if (box) box.scrollTop = box.scrollHeight;
+  box.setAttribute('data-count', String(msgs.length));
+  if (forceBottom || chatAtBottom) {
+    box.scrollTop = box.scrollHeight;
+    chatAtBottom = true; pendingNew = 0; hideNewMsgTip();
+  } else {
+    box.scrollTop = oldTop <= 1 ? 0 : oldTop + Math.max(0, box.scrollHeight - oldHeight);
+    const added = msgs.length - oldCount;
+    if (added > 0) { pendingNew += added; showNewMsgTip(); }
+  }
+  setTimeout(() => { msgRendering = false; }, 0);
 }
 async function sendMsg() {
   const input = document.getElementById('msgInput');
@@ -929,6 +1001,7 @@ async function sendMsg() {
   try { await api(`/api/conversations/${convId}/messages`, { method: 'POST', body: JSON.stringify({ content }) }); }
   catch (e) { toast(e.message); return; }
   input.value = '';
+  chatAtBottom = true;
   await refreshMessages(convId);
   renderChatList();
 }
