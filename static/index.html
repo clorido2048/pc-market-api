@@ -709,8 +709,7 @@
 </div>
 
 <script>/* ═══ 刘转小站 v33：demo 外壳 + 服务端 API 内核 ═══ */
-const API = location.hostname.includes('github.io')
-  ? 'https://pc-market-production.up.railway.app' : '';
+const API = ''; /* 单域名同源部署：API 与图片均走相对路径 */
 async function api(path, opts = {}) {
   const res = await fetch(API + path, { credentials: 'include',
     headers: { 'Content-Type': 'application/json' }, ...opts });
