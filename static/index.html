@@ -1,0 +1,1182 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>刘转小站 · Demo</title>
+<!-- BUG-10：内联像素风 favicon，消除 /favicon.ico 404 -->
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'%3E%3Crect x='1' y='1' width='14' height='10' fill='%23111'/%3E%3Crect x='2' y='2' width='12' height='8' fill='%23D8F24A'/%3E%3Crect x='4' y='4' width='6' height='1' fill='%23111'/%3E%3Crect x='4' y='6' width='4' height='1' fill='%23111'/%3E%3Crect x='7' y='11' width='2' height='2' fill='%23111'/%3E%3Crect x='5' y='13' width='6' height='2' fill='%23111'/%3E%3C/svg%3E">
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { font-family:"PingFang SC","Microsoft YaHei",sans-serif; background:#f4f5f7; color:#222;
+    -webkit-tap-highlight-color:transparent; /* 压掉手机点按时的灰色矩形闪烁 */
+
+  /* 顶部横栏：约1.5cm高（56px ≈ 1.47cm @96dpi） */
+  .topbar {
+    height:56px; background:#fff; border-bottom:1px solid #e5e6eb;
+    display:flex; align-items:center; gap:12px; padding:0 20px;
+    position:sticky; top:0; z-index:10;
+    max-width:480px; margin:0 auto; width:100%;
+  }
+  .logo { font-size:18px; font-weight:700; color:#1a73e8; white-space:nowrap; cursor:pointer; user-select:none; }
+  .logo:active { opacity:.6; }
+  /* 搜索栏：顶栏正下方，独立一行全宽 */
+  .search { position:relative; }
+  .searchbar { max-width:480px; margin:0 auto; padding:10px 16px 0; display:flex; gap:8px; align-items:center; }
+  .searchbar .search { flex:1; }
+  .searchbar select { height:34px; border:1px solid #d9dade; border-radius:17px; padding:0 10px; font-size:12px; background:#fff; color:#333; outline:none; font-family:inherit; }
+
+  /* 分类筛选面板 */
+  #filterPanel { max-width:480px; margin:0 auto; padding:12px 16px; background:#fff; border-bottom:1px solid #e5e6eb; }
+  .chip { font-size:12px; padding:5px 12px; border-radius:14px; border:1px solid #d9dade; background:#fff; color:#555; cursor:pointer; font-family:inherit; }
+  .chip:focus { outline:none; }
+  .chip:focus-visible { box-shadow:0 0 0 2px rgba(26,115,232,.35); }
+  .chip:active { box-shadow:0 0 0 2px rgba(26,115,232,.45); background:#e8f0fe; }
+  .chip.on { background:#e8f0fe; border-color:#1a73e8; color:#1a73e8; font-weight:600; }
+  .searchbar .search input { height:38px; font-size:14px; padding-left:36px; }
+  .search input {
+    width:100%; height:34px; border:1px solid #d9dade; border-radius:17px;
+    padding:0 16px 0 34px; font-size:13px; outline:none; background:#f7f8fa;
+  }
+  .search input:focus { border-color:#1a73e8; background:#fff; }
+  .search::before {
+    content:"🔍"; position:absolute; left:11px; top:7px; font-size:13px; opacity:.55;
+  }
+  .btn {
+    height:34px; padding:0 16px; border:none; border-radius:17px;
+    font-size:13px; cursor:pointer; white-space:nowrap; font-family:inherit;
+  }
+  /* 按下/聚焦提示：box-shadow 光环跟随圆角形状（替代浏览器默认的矩形 focus 描边） */
+  /* 全局压掉浏览器默认矩形描边，统一改用跟随形状的光环 */
+  button:focus, input:focus, select:focus, textarea:focus, .hist-sel:focus { outline:none; }
+  .btn:focus { outline:none; }
+  .btn:focus-visible { box-shadow:0 0 0 3px rgba(26,115,232,.35); }
+  .btn-primary:focus-visible { box-shadow:0 0 0 3px rgba(255,255,255,.65); } /* 蓝按钮聚焦用白色光环 */
+  .btn:active { box-shadow:0 0 0 3px rgba(26,115,232,.45); transform:scale(.96); transition:transform .08s; }
+  .btn-primary:active { box-shadow:0 0 0 3px rgba(255,255,255,.65); background:#1558b8; } /* 蓝按钮点按：白光环+加深 */
+  .btn-ghost:active { background:#e2e5ea; } /* 灰按钮点按：底色加深 */
+  .btn-primary { background:#1a73e8; color:#fff; }
+  .btn-primary:hover { background:#1558b8; }
+  .btn-ghost { background:#f0f2f5; color:#333; }
+  .btn-ghost:hover { background:#e6e8ec; }
+  .btn.active { background:#e8f0fe; color:#1a73e8; font-weight:600; }
+  .btn-sm { padding:0 12px; }
+  .spacer { flex:1; }
+
+  .wrap { max-width:480px; margin:0 auto; padding:16px; }
+  .grid { display:grid; grid-template-columns:repeat(2,1fr); gap:12px; }
+
+  .card {
+    background:#fff; border-radius:10px; overflow:hidden; cursor:pointer;
+    border:1px solid #eceef1; transition:box-shadow .15s, transform .15s;
+    display:flex; flex-direction:column;
+  }
+  .card:hover { box-shadow:0 4px 16px rgba(0,0,0,.09); transform:translateY(-2px); }
+  .card img { width:100%; height:150px; object-fit:cover; background:#eef0f3; display:block; }
+  .card-body { padding:12px 14px 14px; }
+  .name { font-size:15px; font-weight:600; line-height:1.35; height:40px; overflow:hidden; }
+  .meta { display:flex; gap:6px; margin-top:6px; flex-wrap:wrap; }
+  .tag { font-size:11px; color:#666; background:#f2f3f5; padding:2px 8px; border-radius:4px; }
+  .cond { color:#0d7a3d; background:#e9f7ee; }
+  /* 已下架标签：卡片右侧 */
+  .off-tag { color:#fff; background:#9aa0a8; }
+  .price-row { display:flex; align-items:center; justify-content:space-between; margin-top:10px; }
+  .price { font-size:19px; font-weight:800; color:#e54545; }
+  .fav-btn { border:none; background:none; font-size:18px; cursor:pointer; color:#c3c6cc; }
+  .fav-btn:focus { outline:none; }
+  .fav-btn:focus-visible { border-radius:50%; box-shadow:0 0 0 2px rgba(26,115,232,.35); }
+  .fav-btn.on { color:#f7b500; }
+  .fav-btn.off { color:#fff; text-shadow:0 0 1px #aab0ba; } /* 取消收藏：白星 */
+
+  .empty { text-align:center; color:#999; padding:60px 0; font-size:14px; }
+
+  /* 翻页条 */
+  .pager { display:flex; align-items:center; justify-content:center; gap:14px; padding:18px 0 6px; }
+  .pager .btn:disabled { opacity:.4; cursor:default; }
+  .pinfo { font-size:13px; color:#666; }
+
+  /* 发布弹窗 */
+  /* 发布/编辑弹窗：必须盖在用户主页(30)/详情(40)之上，否则在主页里打开会被挡住 */
+  .mask {
+    display:none; position:fixed; inset:0; background:rgba(0,0,0,.45); z-index:60;
+    align-items:center; justify-content:center;
+  }
+  .mask.show { display:flex; }
+  .modal {
+    width:420px; max-width:92vw; background:#fff; border-radius:12px; padding:24px;
+    max-height:88vh; overflow:auto;
+  }
+  .modal h3 { font-size:17px; margin-bottom:16px; }
+  .field { margin-bottom:13px; }
+  .field label { display:block; font-size:12px; color:#666; margin-bottom:5px; }
+  .field input, .field select, .field textarea {
+    width:100%; border:1px solid #d9dade; border-radius:8px; padding:8px 10px;
+    font-size:13px; outline:none; font-family:inherit;
+  }
+  .field textarea { height:60px; resize:none; }
+  /* 搜索框/下拉框/勾选框：聚焦光环跟随各自圆角 */
+  .searchbar input:focus-visible, select:focus-visible { box-shadow:0 0 0 2px rgba(26,115,232,.35); }
+  .searchbar input:focus-visible { border-radius:19px; }
+  select:focus-visible { border-radius:8px; }
+  .hist-sel:focus-visible { box-shadow:0 0 0 2px rgba(26,115,232,.35); border-radius:4px; }
+  .modal-actions { display:flex; gap:10px; justify-content:flex-end; margin-top:18px; }
+
+  /* 「请先登录」提示条：淡入淡出，≥1s */
+  .login-hint {
+    text-align:center; font-size:13px; color:#b45f1e; background:#fdf0e7;
+    border-radius:8px; padding:8px 10px; margin-bottom:14px;
+    opacity:0; transition:opacity .3s ease; pointer-events:none;
+  }
+  .login-hint.show { opacity:1; }
+
+  /* 用户主页（演示） */
+  .profile {
+    display:none; position:fixed; inset:0; background:#f4f5f7; z-index:30;
+    flex-direction:column; max-width:480px; margin:0 auto;
+  }
+  /* 主页内容垂直居中 */
+  #profileMain {
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    height:100%;
+  }
+  #profileMgmt { height:100%; overflow:auto; padding:16px; }
+  .profile.show { display:flex; }
+  .avatar {
+    width:72px; height:72px; border-radius:50%; background:#e8f0fe; color:#1a73e8;
+    display:flex; align-items:center; justify-content:center; font-size:30px;
+  }
+  .profile .uname { margin-top:12px; font-size:17px; font-weight:600; }
+  .profile .sub { color:#999; font-size:13px; margin-top:4px; }
+
+  /* 物品详情页 */
+  .detail {
+    display:none; position:fixed; inset:0; background:#f4f5f7; z-index:40;
+    flex-direction:column; max-width:480px; margin:0 auto; overflow:auto;
+  }
+  .detail.show { display:flex; }
+  .detail-top {
+    height:52px; background:#fff; border-bottom:1px solid #e5e6eb;
+    display:flex; align-items:center; padding:0 12px; gap:10px; position:sticky; top:0; z-index:2;
+  }
+  .detail-top .back { border:none; background:none; font-size:20px; cursor:pointer; }
+  .detail-top .dt-title { font-size:16px; font-weight:600; flex:1; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+  .detail-body { padding:16px; }
+  .detail-body img { width:100%; border-radius:10px; display:block; }
+  .d-name { font-size:19px; font-weight:700; margin:14px 0 8px; }
+  .d-price { font-size:26px; font-weight:800; color:#e54545; margin-bottom:12px; }
+  .d-meta { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px; }
+  .d-desc { background:#fff; border-radius:10px; padding:14px; font-size:14px; line-height:1.7; color:#444; white-space:pre-wrap; }
+  .d-actions { display:flex; gap:10px; padding:16px; }
+  .d-actions .btn { flex:1; height:42px; font-size:15px; border-radius:21px; }
+  /* 详情页图集 + 视频 */
+  .d-gallery { position:relative; }
+  .d-gallery img { width:100%; border-radius:10px; display:block; background:#eef0f3; }
+  .g-arrow {
+    position:absolute; top:50%; transform:translateY(-50%);
+    width:34px; height:34px; border:none; border-radius:50%;
+    background:rgba(0,0,0,.45); color:#fff; font-size:16px; cursor:pointer;
+  }
+  .g-arrow.l { left:10px; } .g-arrow.r { right:10px; }
+  .g-dots { text-align:center; margin-top:8px; }
+  .g-dots span { display:inline-block; width:7px; height:7px; border-radius:50%; background:#d5d8dd; margin:0 3px; }
+  .g-dots span.on { background:#1a73e8; }
+  .d-video { width:100%; border-radius:10px; margin-top:12px; display:block; background:#000; }
+  .v-badge { position:absolute; right:8px; bottom:8px; background:rgba(0,0,0,.55); color:#fff; font-size:11px; padding:2px 8px; border-radius:10px; }
+  .thumb-row { display:flex; gap:8px; margin-top:8px; flex-wrap:wrap; }
+  .thumb-row img { width:64px; height:64px; object-fit:cover; border-radius:6px; border:1px solid #e5e6eb; }
+  .thumb-row video { width:64px; height:64px; object-fit:cover; border-radius:6px; border:1px solid #e5e6eb; }
+  /* 历史多选框 */
+  .hist-sel { width:16px; height:16px; accent-color:#1a73e8; flex-shrink:0; cursor:pointer; }
+  .d-seller { color:#999; font-size:12px; text-align:center; padding:0 16px 16px; }
+
+  /* 取消收藏提示条（撤销窗口） */
+  .toast {
+    position:fixed; left:50%; transform:translateX(-50%); bottom:26px;
+    background:#2b2f36; color:#fff; border-radius:22px; padding:10px 10px 10px 16px;
+    font-size:13px; display:none; align-items:center; gap:12px; z-index:50; max-width:90vw;
+  }
+  .toast.show { display:flex; }
+  .toast .btn-undo {
+    border:none; border-radius:14px; background:#1a73e8; color:#fff;
+    padding:6px 14px; font-size:13px; cursor:pointer; white-space:nowrap; font-family:inherit;
+  }
+  /* ═══════════════ 复古像素风皮肤（覆盖原样式，逻辑不动） ═══════════════ */
+  body {
+    font-family:"PingFang SC","Microsoft YaHei",sans-serif;
+    background-color:#F2EFE3;
+    background-image:radial-gradient(#c9c4b2 1px, transparent 1.5px);
+    background-size:18px 18px;
+    color:#111;
+    -webkit-tap-highlight-color:transparent;
+  }
+  .topbar { background:#F2EFE3; border-bottom:2px solid #111; }
+  .logo { display:inline-flex; align-items:center; font-weight:900; letter-spacing:-.01em; color:#111; }
+  .logo::before {
+    content:""; display:inline-block; width:22px; height:22px; margin-right:6px; flex-shrink:0;
+    background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'%3E%3Crect x='1' y='1' width='14' height='10' fill='%23111'/%3E%3Crect x='2' y='2' width='12' height='8' fill='%23D8F24A'/%3E%3Crect x='4' y='4' width='6' height='1' fill='%23111'/%3E%3Crect x='4' y='6' width='4' height='1' fill='%23111'/%3E%3Crect x='7' y='11' width='2' height='2' fill='%23111'/%3E%3Crect x='5' y='13' width='6' height='2' fill='%23111'/%3E%3C/svg%3E") center/contain no-repeat;
+  }
+
+  .btn {
+    border:2px solid #111 !important; border-radius:14px; background:#FFFDF6; color:#111;
+    font-weight:800; box-shadow:2px 2px 0 #111; transition:transform .06s;
+  }
+  .btn:active { transform:translate(2px,2px); box-shadow:none !important; }
+  .btn-primary { background:#D8F24A !important; color:#111 !important; }
+  .btn-ghost { background:#FFFDF6 !important; color:#111 !important; }
+  .btn.active { background:#FFD84D !important; color:#111 !important; }
+  .btn-primary:hover { background:#C8E63A !important; }
+  .btn-ghost:hover { background:#FFF3C4 !important; }
+  .btn:focus, .chip:focus, .fav-btn:focus { outline:none; }
+  .btn:focus-visible { box-shadow:0 0 0 3px rgba(17,17,17,.28) !important; }
+  .btn-primary:focus-visible, .btn-primary:active { box-shadow:0 0 0 3px rgba(17,17,17,.28) !important; }
+
+  .searchbar { padding-top:12px; padding-bottom:12px; border-bottom:2px dotted #b8b3a0; }
+  .search input {
+    height:38px !important; border:2px solid #111 !important; border-radius:999px !important;
+    background:#FFFDF6 !important; padding-left:36px !important; font-size:13px !important; color:#111;
+    box-shadow:2px 2px 0 #111;
+  }
+  .search input:focus { background:#fff !important; }
+  .searchbar select {
+    border:2px solid #111 !important; border-radius:999px !important; height:38px !important;
+    background:#FFFDF6 !important; color:#111 !important; font-family:ui-monospace,Menlo,Consolas,monospace;
+    font-size:11px !important; font-weight:700; box-shadow:2px 2px 0 #111;
+  }
+  #filterPanel {
+    max-width:448px; margin:12px auto 0; background:#FFFDF6;
+    border:2px solid #111; border-radius:16px; box-shadow:4px 4px 0 #111;
+  }
+  .chip {
+    border:2px solid #111; border-radius:999px; background:#FFFDF6; color:#111;
+    font-family:ui-monospace,Menlo,Consolas,monospace; font-size:10px; font-weight:700;
+    padding:5px 12px; box-shadow:1px 1px 0 #111;
+  }
+  .chip.on { background:#D8F24A; color:#111; box-shadow:2px 2px 0 #111; }
+  .chip:active { background:#FFD84D; box-shadow:none; }
+
+  .card {
+    border:2px solid #111 !important; border-radius:16px !important; background:#FFFDF6;
+    box-shadow:4px 4px 0 #111; transition:transform .08s, box-shadow .08s;
+  }
+  .card:hover { transform:translate(-2px,-2px); box-shadow:6px 6px 0 #111; }
+  .card > div:first-child { border-bottom:2px solid #111; }
+  .card .name { font-weight:800; color:#111; }
+  .card .price { color:#111; font-weight:900; font-size:18px; letter-spacing:-.02em; }
+  .grid { gap:14px; }
+
+  .tag {
+    border:1.5px solid #111 !important; border-radius:6px !important; background:#FFF2A8 !important;
+    color:#111 !important; font-family:ui-monospace,Menlo,Consolas,monospace;
+    font-size:10px !important; font-weight:700; padding:2px 7px !important; box-shadow:1px 1px 0 #111;
+  }
+  .tag.cond, .cond { background:#CDEF8B !important; color:#111 !important; }
+  .tag.off-tag, .off-tag { background:#111 !important; color:#fff !important; border-color:#111 !important; }
+  .fav-btn { color:#b8b3a0; }
+  .fav-btn.on { color:#F5B301; text-shadow:0 0 0 #111; }
+  .fav-btn.off { color:#fff; text-shadow:0 0 1px #111; }
+
+  .pager .pinfo { font-family:ui-monospace,Menlo,Consolas,monospace; font-size:11px; color:#333; }
+  .empty { color:#777; font-family:ui-monospace,Menlo,Consolas,monospace; font-size:12px; }
+
+  .mask { background:rgba(17,17,17,.42); }
+  .modal {
+    border:2px solid #111; border-radius:18px; background:#FFFDF6;
+    box-shadow:6px 6px 0 #111;
+  }
+  .modal h3 { font-weight:900; letter-spacing:-.01em; }
+  .field label { font-family:ui-monospace,Menlo,Consolas,monospace; font-size:10px; letter-spacing:.06em; color:#444; }
+  .field input, .field select, .field textarea {
+    border:2px solid #111 !important; border-radius:10px !important; background:#fff !important;
+    color:#111; padding:9px 10px !important;
+  }
+  .modal-actions .btn { min-width:76px; }
+  .login-hint {
+    background:#FFF2A8; border:2px solid #111; border-radius:10px; color:#111;
+    font-family:ui-monospace,Menlo,Consolas,monospace; font-size:11px;
+  }
+
+  .profile, .detail {
+    background-color:#F2EFE3;
+    background-image:radial-gradient(#c9c4b2 1px, transparent 1.5px);
+    background-size:18px 18px;
+  }
+  .avatar {
+    background:#D8F24A !important; color:#111 !important; border:2px solid #111;
+    box-shadow:3px 3px 0 #111;
+  }
+  .profile .sub { color:#555; }
+  .profileMain h1, .uname { font-weight:900; }
+
+  #myItems > div, #favGrid > div, #histGrid > div {
+    background:#FFFDF6 !important; border:2px solid #111 !important;
+    border-radius:14px !important; box-shadow:3px 3px 0 #111 !important;
+  }
+  .hist-sel { accent-color:#111; width:18px; height:18px; }
+
+  .detail-top { background:#FFFDF6; border-bottom:2px solid #111; }
+  .detail-body img { border:2px solid #111; box-shadow:3px 3px 0 #111; }
+  .d-name { font-weight:900; }
+  .d-price { color:#111; font-weight:900; }
+  .d-desc {
+    background:#FFFDF6; border:2px solid #111; border-radius:12px; box-shadow:3px 3px 0 #111;
+  }
+  .d-actions .btn { border-radius:14px; }
+  .toast { background:#111; border:2px solid #111; box-shadow:3px 3px 0 #D8F24A; border-radius:999px; font-weight:700; }
+  .toast .btn-undo { background:#D8F24A; color:#111; border:2px solid #111; border-radius:999px; font-weight:800; }
+  .g-arrow { border:2px solid #111; box-shadow:2px 2px 0 #111; }
+  .v-badge { border:1.5px solid #111; background:#111; color:#fff; font-family:ui-monospace,Menlo,Consolas,monospace; font-size:10px; }
+  .topbar .btn-sm { height:34px; }
+  .d-seller { font-family:ui-monospace,Menlo,Consolas,monospace; font-size:11px; color:#666; }
+  /* BUG-08：320px 窄屏顶栏防溢出（缩小 padding/gap/字号） */
+  @media (max-width:360px){
+    .topbar { padding:0 8px; gap:6px; }
+    .logo { font-size:14px; }
+    .topbar .btn { padding:0 8px; font-size:12px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="logo" onclick="goHome()" title="返回主页" style="cursor:pointer">刘转小站</div>
+  <button class="btn btn-primary btn-sm" onclick="openPublish()">发布</button>
+  <button class="btn btn-ghost" id="userBtn" onclick="onUserBtn()">👤</button>
+  <button class="btn btn-ghost btn-sm" id="filterBtn" onclick="toggleFilter()">筛选</button>
+</div>
+<div class="searchbar"><div class="search"><input id="searchInput"></div><select id="sortSel" onchange="setSort(this.value)"><option value="">默认排序</option><option value="asc">价格低→高</option><option value="desc">价格高→低</option></select></div>
+<div id="filterPanel" style="display:none">
+  <div style="font-size:13px;font-weight:600;margin-bottom:8px">物品种类</div>
+  <div id="catChips" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px"></div>
+  <div style="font-size:13px;font-weight:600;margin-bottom:8px">价格区间</div>
+  <select id="priceRange" style="height:34px;border:1px solid #d9dade;border-radius:8px;padding:0 10px;font-size:13px">
+    <option value="">全部价格</option><option value="0-500">500 以下</option><option value="500-2000">500 - 2000</option><option value="2000-5000">2000 - 5000</option><option value="5000-">5000 以上</option>
+  </select>
+  <div style="margin-top:12px;display:flex;gap:10px">
+    <button class="btn btn-primary btn-sm" onclick="applyFilter()">确定</button>
+    <button class="btn btn-ghost btn-sm" onclick="clearFilter()">清除</button>
+  </div>
+</div>
+
+<div class="wrap"><div class="grid" id="grid"></div><div class="pager" id="pager"></div></div>
+
+<!-- 发布/编辑弹窗 -->
+<div class="mask" id="mask">
+  <div class="modal">
+    <h3 id="m_title">发布物品</h3>
+    <div class="field"><label>物品名 *</label><input id="f_name" placeholder="如：华硕RTX 4070"></div>
+    <div class="field"><label>型号</label><input id="f_model" placeholder="如：RTX 4070 12G"></div>
+    <div class="field">
+      <label>成色</label>
+      <select id="f_cond">
+        <option>全新未拆封</option><option>几乎全新</option>
+        <option>轻微使用痕迹</option><option>明显使用痕迹</option>
+      </select>
+    </div>
+    <div class="field"><label>价格（元）*</label><input id="f_price" type="number" min="0" step="0.01" placeholder="如：3200"></div>
+    <div class="field"><label>图片（可选，可多选，拍照或相册）</label>
+      <input type="file" id="f_imgs" accept="image/*" multiple onchange="previewImgs(this)" style="font-size:12px">
+      <div class="thumb-row" id="f_thumbs"></div>
+    </div>
+    <div class="field"><label>视频（可选，≤4MB）</label>
+      <input type="file" id="f_vid" accept="video/*" onchange="previewVid(this)" style="font-size:12px">
+      <video id="f_vprev" controls style="display:none;width:100%;max-height:180px;border-radius:8px;margin-top:8px"></video>
+    </div>
+    <div class="field"><label>描述（可选）</label><textarea id="f_desc"></textarea></div>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" onclick="backFromPage()">取消</button>
+      <button class="btn btn-primary" onclick="submitPublish()">发布</button>
+    </div>
+  </div>
+</div>
+
+<!-- 用户主页 -->
+<div class="profile" id="profile">
+  <div id="profileMain">
+    <div class="avatar" style="margin:0 auto">👤</div>
+    <div class="uname" id="uname" style="text-align:center">未登录</div>
+    <div id="uidLine" style="display:none;text-align:center;font-size:12px;color:#9aa0a8;margin-top:6px">我的 ID：<span id="uidText" style="font-family:monospace"></span></div>
+    <div class="sub" style="text-align:center" id="profileSub">登录后管理你的物品 · 我的物品 <span id="myCount">0</span> 件 · 收藏 <span id="favCount">0</span> 件</div>
+    <button class="btn btn-ghost" style="margin:10px auto 0;width:220px;display:none" id="nickBtn" onclick="openNick()">✏️ 修改昵称</button>
+    <button class="btn btn-primary" id="loginEntryBtn" style="margin:20px auto 0;width:220px" onclick="openLogin()">登录 / 注册</button>
+    <button class="btn btn-ghost" style="margin:10px auto 0;width:220px;display:none" id="logoutBtn" onclick="logout()">退出登录</button>
+    <button class="btn btn-primary" style="margin:20px auto 0;width:220px;display:none" id="minePublishBtn" onclick="showMgmt()">📦 我的发布</button>
+    <button class="btn btn-ghost" style="margin:10px auto 0;width:220px;display:none" id="favsBtn" onclick="showFavs()">☆ 收藏夹</button>
+    <button class="btn btn-ghost" style="margin:10px auto 0;width:220px" id="histBtn" onclick="showHist()">🕘 浏览历史</button>
+    <button class="btn btn-ghost" style="margin:10px auto 0;width:220px" onclick="hideProfile()">← 返回列表</button>
+  </div>
+  <!-- 我的发布：管理自己的物品 -->
+  <div id="profileMgmt" style="display:none;width:100%">
+    <div style="display:flex;align-items:center;justify-content:space-between;padding:0 4px;margin-bottom:12px">
+      <div style="font-size:16px;font-weight:700">我的发布</div>
+      <button class="btn btn-ghost btn-sm" onclick="backFromPage()">← 返回</button>
+    </div>
+    <div id="myItems"></div>
+  </div>
+  <!-- 收藏夹：用户主页内的视图 -->
+  <div id="profileFavs" style="display:none;width:100%;height:100%;overflow:auto;padding:16px">
+    <div style="display:flex;align-items:center;justify-content:space-between;padding:0 4px;margin-bottom:12px">
+      <div style="font-size:16px;font-weight:700">☆ 收藏夹</div>
+      <button class="btn btn-ghost btn-sm" onclick="backFromPage()">← 返回</button>
+    </div>
+    <div id="favGrid"></div>
+  </div>
+  <!-- 浏览历史：用户主页内的视图 -->
+  <div id="profileHist" style="display:none;width:100%;height:100%;overflow:auto;padding:16px">
+    <div style="display:flex;align-items:center;justify-content:space-between;padding:0 4px;margin-bottom:12px">
+      <div style="font-size:16px;font-weight:700">🕘 浏览历史</div>
+      <div style="display:flex;gap:8px">
+        <button id="selAllBtn" class="btn btn-ghost btn-sm" onclick="toggleSelAll()">全选</button>
+        <button id="delSelBtn" class="btn btn-sm" style="display:none;background:#fdecec;color:#c0392b" onclick="deleteSelected()">删除所选</button>
+        <button class="btn btn-ghost btn-sm" onclick="clearHist()">清空</button>
+        <button class="btn btn-ghost btn-sm" onclick="backFromPage()">← 返回</button>
+      </div>
+    </div>
+    <div id="histGrid"></div>
+  </div>
+</div>
+
+<!-- 物品详情页 -->
+<div class="detail" id="detail">
+  <div class="detail-top">
+    <button class="back" onclick="closeDetail()">←</button>
+    <div class="dt-title">物品详情</div>
+    <button class="fav-btn" id="d_fav" onclick="toggleDetailFav()">★</button>
+  </div>
+  <div class="detail-body" id="detailBody"></div>
+  <div class="d-actions">
+    <button class="btn btn-ghost" onclick="contactSeller()">联系卖家</button>
+    <button class="btn btn-primary" onclick="buyNow()">立即购买</button>
+    <button class="btn btn-ghost" onclick="reportItem()">举报</button>
+  </div>
+  <div class="d-seller" id="d_seller"></div>
+</div>
+<div class="detail" id="chats">
+  <div class="detail-top"><button class="back" onclick="closeChats()">←</button><div class="dt-title">消息中心</div><button class="back" style="font-size:22px" onclick="closeChats()">×</button></div>
+  <div class="detail-body" id="chatList"></div>
+</div>
+<div class="detail" id="chatThread" style="flex-direction:column;overflow:hidden">
+  <div class="detail-top"><button class="back" onclick="backToChatList()">←</button><div class="dt-title" id="ct_title"></div><button class="back" style="font-size:22px" onclick="backToChatList()">×</button></div>
+  <div class="detail-body" id="msgBox" style="display:flex;flex-direction:column;gap:8px;flex:1;min-height:0;overflow-y:auto"></div>
+  <div style="display:flex;gap:8px;padding:10px 14px;background:#fff;border-top:1px solid #e5e6eb;flex-shrink:0">
+    <input id="msgInput" placeholder="输入消息…" style="flex:1;height:38px;border:1px solid #d9dade;border-radius:19px;padding:0 14px;font-size:13px;outline:none" onkeydown="if(event.key==='Enter')sendMsg()">
+    <button class="btn btn-primary btn-sm" onclick="sendMsg()">发送</button>
+  </div>
+</div>
+<div class="detail" id="orders">
+  <div class="detail-top"><button class="back" onclick="closeOrders()">←</button><div class="dt-title">订单中心</div><button class="back" style="font-size:22px" onclick="closeOrders()">×</button></div>
+  <div style="display:flex;background:#fff;border-bottom:1px solid #e5e6eb">
+    <button class="btn btn-ghost btn-sm" id="otab_all" onclick="setOrderTab('all')">全部</button>
+    <button class="btn btn-ghost btn-sm" id="otab_buyer" onclick="setOrderTab('buyer')">我买到的</button>
+    <button class="btn btn-ghost btn-sm" id="otab_seller" onclick="setOrderTab('seller')">我卖出的</button>
+  </div>
+  <div class="detail-body" id="orderList"></div>
+</div>
+<div class="detail" id="adminView" style="display:none">
+  <div class="detail-top"><button class="back" onclick="document.getElementById('adminView').classList.remove('show');showProfile()">←</button><div class="dt-title">举报后台</div><button class="back" style="font-size:22px" onclick="document.getElementById('adminView').classList.remove('show');showProfile()">×</button></div>
+  <div class="detail-body" id="adminList"></div>
+</div>
+
+<!-- 取消收藏提示条 -->
+<div class="toast" id="toast"></div>
+
+<!-- 登录/注册弹窗 -->
+<div class="mask" id="loginMask">
+  <div class="modal" style="width:360px">
+    <h3 id="loginTitle">登录</h3>
+    <div class="login-hint" id="loginHint">请先登录</div>
+    <div class="field"><label>手机号</label><input id="lg_phone" inputmode="numeric" maxlength="11" placeholder="11 位手机号"></div>
+    <div class="field" id="nickField" style="display:none"><label>昵称（自选，随时可改；ID 随账号生成不可改）</label><input id="lg_nick" maxlength="12" placeholder="如：矿海老玩家"></div>
+    <div class="field" id="pwdField"><label>密码</label><input id="lg_pwd" type="password" placeholder="6 位以上" autocomplete="off"></div>
+    <div class="field" id="pwdConfirmField" style="display:none"><label>确认密码</label><input id="lg_pwd2" type="password" placeholder="再输一次" autocomplete="off"></div>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" onclick="backFromPage()">取消</button>
+      <button class="btn btn-primary" id="lgSubmit" style="width:100%" onclick="loginSubmit()">登录</button>
+    </div>
+    <div style="text-align:center;margin-top:12px;font-size:13px;color:#666">
+      <span id="lgSwitch" onclick="switchMode()">没有账号？去注册</span>
+    </div>
+    <div style="text-align:center;margin-top:14px">
+      <button class="btn btn-ghost" style="width:100%" onclick="loginWeChat()">💬 微信一键登录（上线接入）</button>
+    </div>
+    <div style="text-align:center;margin-top:8px;font-size:11px;color:#9aa0a8">账号由服务端鉴权（PBKDF2 哈希 + HttpOnly 会话），不再存本机</div>
+  </div>
+</div>
+
+<!-- 修改昵称弹窗（30 天一次） -->
+<div class="mask" id="nickMask">
+  <div class="modal" style="width:360px">
+    <h3>修改昵称</h3>
+    <div class="field"><label>新昵称（1-12 字）</label><input id="nk_nick" maxlength="12" placeholder="输入新昵称"></div>
+    <div id="nk_info" style="font-size:12px;color:#999;margin-bottom:10px"></div>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" onclick="backFromNick()">取消</button>
+      <button class="btn btn-primary" onclick="submitNick()">确定</button>
+    </div>
+  </div>
+</div>
+
+<script>/* ═══ 刘转小站 v33：demo 外壳 + 服务端 API 内核 ═══ */
+const API = location.hostname.includes('github.io')
+  ? 'https://pc-market-production.up.railway.app' : '';
+async function api(path, opts = {}) {
+  const res = await fetch(API + path, { credentials: 'include',
+    headers: { 'Content-Type': 'application/json' }, ...opts });
+  if (!res.ok) { let m = '请求失败 ' + res.status;
+    try { m = (await res.json()).detail || m; } catch (e) {}
+    throw new Error(m); }
+  return res.status === 204 ? null : res.json();
+}
+function escapeHTML(s){ return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;')
+  .replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#x27;'); }
+function fmtPrice(p){ return p >= 10000 ? '¥' + (p/10000).toFixed(3) + '万'
+  : '¥' + Number(p).toLocaleString('zh-CN', { maximumFractionDigits: 2 }); }
+function fmtTime(ts){ if (!ts) return '';
+  const d = new Date(ts * 1000);
+  return `${d.getMonth()+1}/${d.getDate()} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`; }
+
+/* ── 状态（沿用 demo 变量名，数据来自服务端） ── */
+let items = [];                 /* 商品（/api/items） */
+let favs = new Set();           /* 收藏 id 集合（/api/favorites） */
+let hist = [];                 /* 浏览历史 id 列表（/api/history） */
+let session = null;            /* 当前用户 {id,uid,nick,balance,is_admin} 或 null */
+let accounts = [];             /* 兼容 demo：仅用于 uid 展示 */
+let detailItem = null, dGIdx = 0;
+let currentList = [];
+let catSel = new Set(), priceSel = '', sortMode = '', kw = '', page = 1;
+const PAGE = 20;
+let pendingFavs = new Set();   /* demo：取消收藏撤销窗口（内存态） */
+let toastTimer = null;
+let selHist = new Set(), guestHist = [];
+let loginMode = 'login';
+let editingId = null, pendingImgs = [];
+let chatList = [], convId = null, msgs = [];
+let orderTab = 'all', orderDetail = null;
+const STATUS_TXT = { pending_pay: '待付款', pending_ship: '待发货·已托管',
+  pending_receive: '待收货·已托管', completed: '已完成', cancelled: '已取消', refunded: '已退款' };
+
+async function loadItems() { items = (await api('/api/items')).items; }
+async function loadFavs() { if (session) favs = new Set((await api('/api/favorites')).items.map(i => i.id)); }
+async function loadMe() {
+  try { session = await api('/api/me'); accounts = [session]; await loadFavs(); }
+  catch (e) { session = null; }
+}
+
+/* ── 登录/注册（替换 demo 的 localStorage 假账号） ── */
+function switchMode() {
+  loginMode = loginMode === 'login' ? 'register' : 'login';
+  document.getElementById('loginTitle').textContent = loginMode === 'login' ? '登录' : '注册';
+  document.getElementById('lgSubmit').textContent = loginMode === 'login' ? '登录' : '注册';
+  document.getElementById('pwdConfirmField').style.display = loginMode === 'register' ? '' : 'none';
+  document.getElementById('nickField').style.display = loginMode === 'register' ? '' : 'none';
+  document.getElementById('lgSwitch').textContent = loginMode === 'login' ? '没有账号？去注册' : '已有账号？去登录';
+}
+async function loginSubmit() {
+  const phone = document.getElementById('lg_phone').value.trim();
+  const pwd = document.getElementById('lg_pwd').value;
+  if (!/^1[3-9]\d{9}$/.test(phone)) { alert('请输入正确的 11 位手机号'); return; }
+  if (pwd.length < 6) { alert('密码至少 6 位'); return; }
+  const body = { phone, pwd };
+  if (loginMode === 'register') {
+    body.nick = document.getElementById('lg_nick').value.trim();
+    body.pwd2 = document.getElementById('lg_pwd2').value;
+    if (body.pwd2 !== pwd) { alert('两次密码不一致'); return; }
+  }
+  try { await api('/api/auth/' + (loginMode === 'register' ? 'register' : 'login'),
+    { method: 'POST', body: JSON.stringify(body) }); }
+  catch (e) { alert(e.message); return; }
+  document.getElementById('loginMask').classList.remove('show');
+  await loadMe(); await loadItems();
+  toast(loginMode === 'register' ? '注册成功（已自动登录）' : '登录成功');
+  showProfile();
+}
+async function logout() {
+  if (!confirm('退出当前账号？')) return;
+  try { await api('/api/auth/logout', { method: 'POST' }); } catch (e) {}
+  session = null; favs = new Set();
+  document.getElementById('profile').classList.remove('show');
+  resetStack(); render(); showProfileMain();
+  toast('已退出登录');
+}
+
+/* ── 首页渲染（demo 的 cardHTML/render 原样保留） ── */
+const CATS = ['主板','内存条','硬盘','显卡','电源','机箱','笔电','散热器','显示器','键盘','鼠标'];
+function renderChips() {
+  const cats = CATS.slice();
+  if (items.some(x => x.cat === '未分类')) cats.push('未分类');
+  document.getElementById('catChips').innerHTML = cats.map(c =>
+    `<button class="chip ${catSel.has(c) ? 'on' : ''}" onclick="toggleCat('${escapeHTML(c)}')">${escapeHTML(c)}</button>`).join('');
+}
+function toggleCat(c) { catSel.has(c) ? catSel.delete(c) : catSel.add(c); renderChips(); }
+function applyFilter() { priceSel = document.getElementById('priceRange').value; page = 1; render(); }
+function clearFilter() {
+  catSel.clear(); priceSel = '';
+  document.getElementById('priceRange').value = '';
+  updateFilterBtn(); page = 1; render();
+}
+function updateFilterBtn() {
+  const n = catSel.size + (priceSel ? 1 : 0);
+  document.getElementById('filterBtn').textContent = n ? `筛选·${n}` : '筛选';
+}
+function cardHTML(it) {
+  return `<div class="card" onclick="openDetailById(${it.id})">
+    <div style="position:relative">
+      <img src="${it.imgs && it.imgs[0] ? escapeHTML(it.imgs[0]) : ''}" onerror="this.style.visibility='hidden'">
+      ${it.vids && it.vids.length ? '<span class="v-badge">▶ 视频</span>' : ''}
+    </div>
+    <div class="card-body">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+        <div class="name" style="flex:1">${escapeHTML(it.name)}</div>
+      </div>
+      <div class="meta">
+        <span class="tag">${escapeHTML(it.model || '型号未填')}</span>
+        <span class="tag cond">${escapeHTML(it.cond)}</span>
+      </div>
+      <div class="price-row">
+        <div class="price">${fmtPrice(it.price)}</div>
+        <button class="fav-btn ${favs.has(it.id) ? 'on' : ''}" onclick="event.stopPropagation();toggleFav(${it.id},this)">★</button>
+      </div>
+      <div style="font-size:10px;color:#9aa0a8;margin-top:4px">卖家 ${escapeHTML(it.seller ? it.seller.nick : '?')}</div>
+    </div>
+  </div>`;
+}
+async function render() {
+  await loadItems();
+  const list = items.filter(it => {
+    if (it.status !== 'on') return false;
+    if (catSel.size && !catSel.has(it.cat || '未分类')) return false;
+    if (priceSel) { const [lo, hi] = priceSel.split('-');
+      if (it.price < +lo || (hi && it.price >= +hi)) return false; }
+    if (kw && !(it.name + it.model + it.desc).toLowerCase().includes(kw.toLowerCase())) return false;
+    return true;
+  });
+  if (sortMode === 'asc') list.sort((a, b) => a.price - b.price);
+  else if (sortMode === 'desc') list.sort((a, b) => b.price - a.price);
+  const totalPages = Math.max(1, Math.ceil(list.length / PAGE));
+  if (page > totalPages) page = totalPages;
+  currentList = list;
+  renderChips();
+  document.getElementById('grid').innerHTML = list.slice((page-1)*PAGE, page*PAGE).map(cardHTML).join('')
+    || '<div class="empty">没有匹配的物品，试试发布一件？</div>';
+  document.getElementById('pager').innerHTML =
+    `<button class="btn btn-ghost" ${page<=1?'disabled':''} onclick="goPage(${page-1})">上一页</button>
+     <span class="pinfo">第 ${page} / ${totalPages} 页 · 共 ${list.length} 件</span>
+     <button class="btn btn-ghost" ${page>=totalPages?'disabled':''} onclick="goPage(${page+1})">下一页</button>`;
+  const fc = document.getElementById('favCount'); if (fc) fc.textContent = favs.size;
+}
+function goPage(p) { page = p; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
+
+/* ── 详情（demo 的图集轮播保留）+ 交易入口 ── */
+async function openDetailById(id) {
+  const it = await api('/api/items/' + id);
+  detailItem = it; dGIdx = 0;
+  const imgs = it.imgs || [];
+  document.getElementById('detailBody').innerHTML = `
+    <div class="d-gallery">
+      <img src="${imgs[0] ? escapeHTML(imgs[0]) : ''}" onerror="this.style.display='none'" id="d_gimg">
+      ${imgs.length > 1 ? `<button class="g-arrow l" onclick="gPrev()">‹</button><button class="g-arrow r" onclick="gNext()">›</button>` : ''}
+      ${imgs.length > 1 ? `<div class="g-dots" id="g_dots">${imgs.map((_, k) => `<span class="${k===0?'on':''}"></span>`).join('')}</div>` : ''}
+    </div>
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-top:12px">
+      <div style="font-size:17px;font-weight:700">${escapeHTML(it.name)}</div>
+      <button class="fav-btn ${favs.has(it.id) ? 'on' : ''}" id="d_fav" onclick="toggleFav(${it.id},this)">★</button>
+    </div>
+    <div class="price" style="font-size:20px;margin-top:6px">${fmtPrice(it.price)}</div>
+    <div class="meta" style="margin-top:8px">
+      <span class="tag">${escapeHTML(it.model || '型号未填')}</span>
+      <span class="tag cond">${escapeHTML(it.cond)}</span>
+      <span class="tag">${escapeHTML(it.cat || '未分类')}</span>
+    </div>
+    <div style="font-size:13px;color:#555;margin-top:10px;line-height:1.6">${escapeHTML(it.desc || '暂无描述')}</div>`;
+  document.getElementById('d_seller').textContent =
+    `卖家：${it.seller ? it.seller.nick : '?'}（${it.seller ? it.seller.uid : ''}）· 浏览 ${it.views}`;
+  pushPage('detail');
+  document.getElementById('detail').classList.add('show'); updateScrollLock();
+  if (session) api('/api/history/' + id, { method: 'POST' }).catch(() => {});
+}
+function gPrev() { if (dGIdx > 0) { dGIdx--; gShow(); } }
+function gNext() { if (detailItem && dGIdx < (detailItem.imgs || []).length - 1) { dGIdx++; gShow(); } }
+function gShow() {
+  document.getElementById('d_gimg').src = detailItem.imgs[dGIdx];
+  document.getElementById('g_dots').innerHTML = detailItem.imgs
+    .map((_, k) => `<span class="${k === dGIdx ? 'on' : ''}"></span>`).join('');
+}
+function closeDetail() { popPage(); document.getElementById('detail').classList.remove('show'); detailItem = null; updateScrollLock(); }
+
+/* ── 收藏（demo 星标交互，数据走 API） ── */
+async function toggleFav(id, btn) {
+  if (!session) { openLogin('收藏需先登录'); return; }
+  const has = favs.has(id);
+  try {
+    if (has) await api('/api/favorites/' + id, { method: 'DELETE' });
+    else await api('/api/favorites/' + id, { method: 'POST' });
+  } catch (e) { toast(e.message); return; }
+  has ? favs.delete(id) : favs.add(id);
+  if (btn) btn.classList.toggle('on', !has);
+  document.querySelectorAll(`.fav-btn`).forEach(b => {
+    if (b.getAttribute('onclick') && b.getAttribute('onclick').includes(`' + id + '`) || b === btn) { }
+  });
+  render(); renderFavs();
+  toast(has ? '已取消收藏' : '已收藏');
+}
+
+/* ── 发布（替换 demo 的 localStorage 发布） ── */
+async function openPublish() {
+  if (!session) { openLogin('发布需先登录'); return; }
+  editingId = null; pendingImgs = [];
+  document.getElementById('m_title').textContent = '发布物品';
+  document.getElementById('mask').classList.add('show'); updateScrollLock();
+  ['f_name','f_model','f_price','f_desc'].forEach(i => document.getElementById(i).value = '');
+  document.getElementById('f_imgs').value = '';
+  document.getElementById('f_thumbs').innerHTML = '';
+}
+async function submitPublish() {
+  if (!session) { openLogin('发布需先登录'); return; }
+  const name = document.getElementById('f_name').value.trim();
+  const price = parseFloat(document.getElementById('f_price').value);
+  if (!name || !(price >= 0)) { alert('请填写物品名和价格'); return; }
+  const body = { name, price,
+    model: document.getElementById('f_model').value.trim(),
+    cond: document.getElementById('f_cond').value,
+    desc: document.getElementById('f_desc').value.trim(),
+    imgs: pendingImgs };
+  try {
+    if (editingId) await api('/api/items/' + editingId, { method: 'PATCH', body: JSON.stringify(body) });
+    else await api('/api/items', { method: 'POST', body: JSON.stringify(body) });
+  } catch (e) { toast(e.message); return; }
+  document.getElementById('mask').classList.remove('show'); updateScrollLock();
+  await render(); showMyItems();
+  toast('发布成功');
+}
+async function previewImgs(input) {
+  for (const f of [...input.files]) {
+    const fd = new FormData(); fd.append('file', f);
+    try {
+      const r = await fetch(API + '/api/items/upload', { method: 'POST', credentials: 'include', body: fd });
+      if (!r.ok) { const e = await r.json().catch(() => ({})); toast(e.detail || '上传失败'); continue; }
+      pendingImgs.push((await r.json()).url);
+    } catch (e) { toast('上传失败'); }
+  }
+  document.getElementById('f_thumbs').innerHTML = pendingImgs.map(u => `<img src="${escapeHTML(u)}">`).join('');
+  input.value = '';
+}
+
+/* ── 消息中心（demo 无此模块，新增） ── */
+async function contactSeller() {
+  if (!session) { openLogin('联系卖家需先登录'); return; }
+  if (!detailItem) return;
+  const itemId = detailItem.id;
+  try { await api('/api/conversations', { method: 'POST', body: JSON.stringify({ item_id: itemId }) }); }
+  catch (e) { toast(e.message); return; }
+  // 商品页直接进聊天：详情页留在栈底，返回时回到商品页
+  const list = (await api('/api/conversations')).conversations;
+  const conv = list.find(c => c.item_id === itemId);
+  if (conv) {
+    document.getElementById('ct_title').textContent = conv.item_name;
+    await openConv(conv.id, true); /* from=商品页：返回回商品页 */
+  }
+  else { await openChats(); }
+}
+async function openChats() {
+  await renderChatList();
+  document.getElementById('chats').classList.add('show'); updateScrollLock();
+}
+function closeChats() { document.getElementById('chats').classList.remove('show'); convId = null; updateScrollLock(); }
+async function renderChatList() {
+  chatList = (await api('/api/conversations')).conversations;
+  document.getElementById('chatList').innerHTML = chatList.length
+    ? chatList.map(c => `<div class="list-item" onclick="openConv(${c.id})">
+        <img src="" style="visibility:hidden">
+        <div style="flex:1;min-width:0">
+          <div style="font-size:14px;font-weight:600">${escapeHTML(c.item_name)} · ${escapeHTML(c.seller_nick)}</div>
+          <div style="font-size:12px;color:#888;margin-top:4px">${c.unread ? `你有 ${c.unread} 条未读` : '暂无新消息'}</div>
+        </div>
+        ${c.unread ? `<span class="badge">${c.unread}</span>` : ''}
+      </div>`).join('')
+    : '<div class="empty">还没有会话，去商品详情点「联系卖家」</div>';
+}
+let convFromProduct = false;
+async function openConv(id, fromProduct) {
+  convFromProduct = !!fromProduct;
+  convId = id;
+  const c = chatList.find(x => x.id === id);
+  document.getElementById('ct_title').textContent = c ? c.item_name : '';
+  document.getElementById('chatThread').classList.add('show');
+  if (!fromProduct) document.getElementById('chats').classList.remove('show');
+  const r = await api('/api/conversations/' + id + '/messages');
+  msgs = r.messages;
+  await api('/api/conversations/' + id + '/read', { method: 'POST' });
+  renderMsgs(); renderChatList();
+}
+function backToChatList() {
+  convId = null;
+  document.getElementById('chatThread').classList.remove('show');
+  if (!convFromProduct) document.getElementById('chats').classList.add('show');
+  renderChatList();
+}
+function renderMsgs() {
+  document.getElementById('msgBox').innerHTML = msgs.map(m =>
+    `<div style="max-width:75%;padding:8px 12px;border-radius:12px;font-size:13px;align-self:${m.sender_id === session.id ? 'flex-end' : 'flex-start'};background:${m.sender_id === session.id ? '#1a73e8' : '#fff'};color:${m.sender_id === session.id ? '#fff' : '#222'};border:${m.sender_id === session.id ? 'none' : '1px solid #eceef1'}">
+      ${escapeHTML(m.content)}<div style="font-size:10px;opacity:.6;margin-top:3px">${escapeHTML(m.sender_nick)} · ${fmtTime(m.created_at)}</div></div>`).join('')
+    || '<div class="empty">还没有消息，打个招呼吧</div>';
+}
+async function sendMsg() {
+  const input = document.getElementById('msgInput');
+  const content = input.value.trim();
+  if (!content || !convId) return;
+  try { await api(`/api/conversations/${convId}/messages`, { method: 'POST', body: JSON.stringify({ content }) }); }
+  catch (e) { toast(e.message); return; }
+  input.value = '';
+  msgs = (await api('/api/conversations/' + convId + '/messages')).messages;
+  renderMsgs(); renderChatList();
+}
+
+/* ── 订单中心（担保流水 + 状态机按钮） ── */
+async function buyNow() {
+  if (!session) { openLogin('购买需先登录'); return; }
+  if (!detailItem) return;
+  try {
+    const r = await api('/api/orders', { method: 'POST', body: JSON.stringify({ item_id: detailItem.id }) });
+    closeDetail(); orderDetail = null;
+    document.getElementById('orders').classList.add('show'); updateScrollLock();
+    await renderOrders();
+    await openOrder(r.order.id);
+    toast('下单成功，请完成支付');
+  } catch (e) { toast(e.message); }
+}
+function closeOrders() { document.getElementById('orders').classList.remove('show'); updateScrollLock(); }
+function setOrderTab(tab) {
+  orderTab = tab;
+  ['all', 'buyer', 'seller'].forEach(t =>
+    document.getElementById('otab_' + t).classList.toggle('active', t === tab));
+  renderOrders();
+}
+async function renderOrders() {
+  const orders = (await api('/api/orders?role=' + orderTab)).orders;
+  document.getElementById('orderList').innerHTML = orders.length
+    ? orders.map(o => `<div class="list-item" onclick="openOrder(${o.id})" style="cursor:pointer">
+        <div style="flex:1;min-width:0">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <div style="font-size:14px;font-weight:600">${escapeHTML(o.item_name)}</div>
+            <span class="status st-${o.status}">${STATUS_TXT[o.status] || o.status}</span>
+          </div>
+          <div style="font-size:12px;color:#888;margin-top:4px">
+            ${o.status === 'pending_receive' || o.status === 'completed' ? escapeHTML(o.carrier || '') + ' ' + escapeHTML(o.tracking_no || '') : '未发货'}</div>
+          <div style="font-size:13px;color:#e54545;font-weight:800;margin-top:3px">${fmtPrice(o.price)}</div>
+        </div>›</div>`).join('')
+    : '<div class="empty">暂无订单</div>';
+}
+async function openOrder(id) {
+  const o = (await api('/api/orders/' + id)).order;
+  orderDetail = o;
+  const isBuyer = o.buyer_id === session.id, isSeller = o.seller_id === session.id;
+  let actions = '';
+  if (isBuyer && o.status === 'pending_pay') actions += `<button class="btn btn-primary" onclick="payOrder(${o.id})">支付 ${fmtPrice(o.price)}</button>`;
+  if (isSeller && o.status === 'pending_ship') actions += `<button class="btn btn-primary" onclick="shipOrder(${o.id})">发货</button>`;
+  if (isBuyer && o.status === 'pending_receive') actions += `<button class="btn btn-primary" onclick="confirmOrder(${o.id})">确认收货</button>`;
+  if ((isBuyer || isSeller) && ['pending_pay', 'pending_ship'].includes(o.status))
+    actions += `<button class="btn btn-ghost" onclick="cancelOrder(${o.id})">取消订单</button>`;
+  if (isBuyer && o.status === 'completed') actions += `<button class="btn btn-ghost" onclick="reviewOrder(${o.id})">评价</button>`;
+  if (['pending_receive', 'completed', 'refunded'].includes(o.status))
+    actions += `<button class="btn btn-ghost btn-sm" onclick="showOrderLedger(${o.id})">担保流水 / 物流</button>`;
+  document.getElementById('orderList').innerHTML = `<div class="order-card">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <div style="font-size:14px;font-weight:600">${escapeHTML(o.item_name)}</div>
+      <span class="status st-${o.status}">${STATUS_TXT[o.status] || o.status}</span></div>
+    <div style="font-size:12px;color:#666;margin-top:6px">${isBuyer ? '我买到的' : '我卖出的'} · 买家 ${escapeHTML(o.buyer_nick)} · 卖家 ${escapeHTML(o.seller_nick)}</div>
+    <div style="font-size:15px;font-weight:800;color:#e54545;margin-top:6px">${fmtPrice(o.price)}</div>
+    ${actions ? `<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">${actions}</div>` : ''}
+    <div id="orderExtra"></div>
+    <button class="btn btn-ghost btn-sm" style="margin-top:10px" onclick="orderDetail=null;renderOrders()">‹ 返回列表</button>
+  </div>`;
+}
+async function payOrder(id) {
+  try { await api(`/api/orders/${id}/pay`, { method: 'POST' }); toast('支付成功，资金已托管'); openOrder(id); }
+  catch (e) { toast(e.message); }
+}
+async function shipOrder(id) {
+  const carrier = prompt('快递公司（如：顺丰速运）'); if (!carrier) return;
+  const tracking_no = prompt('运单号'); if (!tracking_no) return;
+  try { await api(`/api/orders/${id}/ship`, { method: 'POST', body: JSON.stringify({ carrier, tracking_no }) });
+    toast('已发货'); openOrder(id); } catch (e) { toast(e.message); }
+}
+async function confirmOrder(id) {
+  try { await api(`/api/orders/${id}/confirm`, { method: 'POST' }); toast('确认收货，放款给卖家'); openOrder(id); }
+  catch (e) { toast(e.message); }
+}
+async function cancelOrder(id) {
+  if (!confirm('确定取消该订单？已付款将原路退回。')) return;
+  try { await api(`/api/orders/${id}/cancel`, { method: 'POST' }); toast('订单已取消'); openOrder(id); }
+  catch (e) { toast(e.message); }
+}
+async function reviewOrder(id) {
+  const stars = prompt('满意度（1-5）'); if (!stars || +stars < 1 || +stars > 5) return toast('评分需 1-5');
+  const content = prompt('评价内容（可留空）') || '';
+  try { await api(`/api/orders/${id}/review`, { method: 'POST', body: JSON.stringify({ rating: +stars, content }) });
+    toast('评价成功'); openOrder(id); } catch (e) { toast(e.message); }
+}
+async function showOrderLedger(id) {
+  const t = await api(`/api/orders/${id}/tracking`);
+  document.getElementById('orderExtra').innerHTML = `
+    <div style="font-size:11px;color:#666;border-top:1px dashed #e5e6eb;padding-top:8px;margin-top:10px">
+      担保流水：买家付款入托管 · 确认收货放款给卖家（托管余额 = Σ入 − Σ出 − Σ退款）</div>
+    <div style="font-size:13px;font-weight:600;margin-top:10px">物流时间轴${t.carrier ? ' · ' + escapeHTML(t.carrier) + ' ' + escapeHTML(t.tracking_no) : ''}</div>
+    <div style="margin-top:8px;padding-left:14px;border-left:2px solid #e5e6eb">
+      ${t.nodes.map(n => `<div style="position:relative;padding:4px 0 4px 12px;font-size:12px;color:${n.done ? '#222' : '#999'};font-weight:${n.done ? 600 : 400}">
+        ${n.done ? '●' : '○'} ${escapeHTML(n.label)} · ${fmtTime(n.at)}</div>`).join('')}
+    </div>`;
+}
+
+/* ── 我的发布 / 收藏夹 / 历史（demo 视图保留，数据走 API） ── */
+async function renderMyItems() {
+  const mine = (await api('/api/items?mine=1')).items.filter(i => i.seller && session && i.seller.id === session.id);
+  document.getElementById('myItems').innerHTML = mine.length
+    ? mine.map(it => `<div style="background:#fff;border:1px solid #eceef1;border-radius:10px;padding:10px;margin-bottom:8px;display:flex;gap:10px;align-items:center">
+      <img src="${it.imgs && it.imgs[0] ? escapeHTML(it.imgs[0]) : ''}" style="width:52px;height:52px;border-radius:8px;object-fit:cover;background:#eef0f3" onerror="this.style.display='none'">
+      <div style="flex:1;min-width:0">
+        <div style="font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHTML(it.name)}</div>
+        <div style="font-size:13px;color:#e54545;font-weight:700;margin-top:3px">${fmtPrice(it.price)}</div>
+        <div style="display:flex;gap:6px;margin-top:6px">
+          <button class="btn btn-ghost btn-sm" onclick="openDetailById(${it.id})">详情</button>
+          <button class="btn btn-sm" style="${it.status === 'on' ? 'background:#fdf0e7;color:#b45f1e' : 'background:#e9f7ee;color:#0d7a3d'}" onclick="toggleItem(${it.id})">${it.status === 'on' ? '下架' : '上架'}</button>
+          <button class="btn btn-sm" style="background:#fdecec;color:#c0392b" onclick="removeItem(${it.id},'${escapeHTML(it.name)}')">删除</button>
+        </div></div></div>`).join('')
+    : '<div style="color:#999;font-size:13px;padding:10px 0">还没有发布过物品</div>';
+}
+async function toggleItem(id) {
+  try { await api(`/api/items/${id}/toggle`, { method: 'POST' }); renderMyItems(); render(); }
+  catch (e) { toast(e.message); }
+}
+async function removeItem(id, name) {
+  if (!confirm(`删除「${name}」？不可恢复`)) return;
+  try { await api(`/api/items/${id}`, { method: 'DELETE' }); renderMyItems(); render(); toast('已删除'); }
+  catch (e) { toast(e.message); }
+}
+async function showFavs() {
+  hideViews('profileFavs');
+  const list = (await api('/api/favorites')).items;
+  document.getElementById('favGrid').innerHTML = list.length
+    ? list.map(it => `<div style="background:#fff;border:1px solid #eceef1;border-radius:10px;padding:10px;margin-bottom:10px;display:flex;gap:10px;align-items:center;cursor:pointer" onclick="openDetailById(${it.id})">
+        <img src="${it.imgs && it.imgs[0] ? escapeHTML(it.imgs[0]) : ''}" style="width:64px;height:64px;object-fit:cover;border-radius:8px;flex-shrink:0" onerror="this.style.display='none'">
+        <div style="flex:1;min-width:0">
+          <div style="font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHTML(it.name)}</div>
+          <div style="font-size:13px;color:#e54545;font-weight:700;margin-top:3px">${fmtPrice(it.price)}</div>
+        </div>
+        <button class="fav-btn on" onclick="event.stopPropagation();toggleFav(${it.id},this)">★</button>
+      </div>`).join('')
+    : '<div style="color:#999;font-size:13px;padding:20px 0">还没有收藏，去列表页点星星收藏吧</div>';
+}
+async function showHistory() {
+  hideViews('profileHist');
+  await loadItems();
+  const raw = (await api('/api/history')).items || [];
+  const ids = raw.map(x => typeof x === 'object' ? x.id : x);
+  const list = ids.map(id => items.find(i => i.id === id)).filter(Boolean);
+  document.getElementById('histGrid').innerHTML = list.length
+    ? list.map(it => `<div class="list-item" onclick="openDetailById(${it.id})">
+        <img src="${it.imgs && it.imgs[0] ? escapeHTML(it.imgs[0]) : ''}" style="width:64px;height:64px;object-fit:cover;border-radius:8px" onerror="this.style.display='none'">
+        <div style="flex:1;min-width:0">
+          <div style="font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHTML(it.name)}</div>
+          <div style="font-size:13px;color:#e54545;font-weight:700;margin-top:3px">${fmtPrice(it.price)}</div>
+        </div>›</div>`).join('')
+    : '<div style="color:#999;font-size:13px;padding:20px 0">还没有浏览记录</div>';
+}
+
+/* ── 卖家档案 / 举报 / 管理员 ── */
+async function viewSeller() {
+  if (!detailItem || !detailItem.seller) return;
+  const p = await api('/api/users/' + detailItem.seller.id + '/profile');
+  document.getElementById('detailBody').innerHTML = `
+    <div style="display:flex;gap:14px;align-items:center">
+      <div style="width:56px;height:56px;border-radius:50%;background:#D8F24A;border:2px solid #111;display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:800">${escapeHTML((p.nick || '?').slice(0, 1))}</div>
+      <div><div style="font-size:18px;font-weight:700">${escapeHTML(p.nick)}</div>
+        <div style="font-size:11px;color:#666;margin-top:4px">UID ${escapeHTML(p.uid)}</div></div>
+    </div>
+    <div style="display:flex;gap:12px;margin-top:14px">
+      <div style="flex:1;text-align:center;background:#fff;border:1px solid #eceef1;border-radius:10px;padding:12px">
+        <div style="font-size:22px;font-weight:800;color:#1a73e8">${p.credit_score}</div><div style="font-size:11px;color:#999">信用分</div></div>
+      <div style="flex:1;text-align:center;background:#fff;border:1px solid #eceef1;border-radius:10px;padding:12px">
+        <div style="font-size:22px;font-weight:800;color:#0f9d6e">${p.good_rate === null ? '—' : p.good_rate + '%'}</div><div style="font-size:11px;color:#999">好评率</div></div>
+      <div style="flex:1;text-align:center;background:#fff;border:1px solid #eceef1;border-radius:10px;padding:12px">
+        <div style="font-size:22px;font-weight:800;color:#f7b500">${p.review_count}</div><div style="font-size:11px;color:#999">评价数</div></div>
+      <div style="flex:1;text-align:center;background:#fff;border:1px solid #eceef1;border-radius:10px;padding:12px">
+        <div style="font-size:22px;font-weight:800;color:#1a73e8">${p.completed_deals}</div><div style="font-size:11px;color:#999">成交数</div></div>
+    </div>
+    <div style="font-size:12px;color:#666;margin-top:10px">在售商品 ${p.item_count} 件 · 信用分 = 评价均值 × 20（实时聚合）</div>`;
+}
+async function reportItem() {
+  if (!session) { openLogin('举报需先登录'); return; }
+  if (!detailItem) return;
+  const reason = prompt('举报原因（如：描述不符 / 违禁品）'); if (!reason) return;
+  const detail = prompt('补充说明（可留空）') || '';
+  try { await api('/api/reports', { method: 'POST', body: JSON.stringify({ target_type: 'item', target_id: detailItem.id, reason, detail }) });
+    toast('举报已提交，管理员将处理'); } catch (e) { toast(e.message); }
+}
+async function renderAdmin() {
+  if (!session || !session.is_admin) { showProfile(); return; }
+  const r = await api('/api/reports?status=all');
+  document.getElementById('adminList').innerHTML =
+    r.reports.map(x => `<div class="order-card">
+      <div style="display:flex;justify-content:space-between">
+        <div style="font-size:13px;font-weight:600">${x.target_type === 'item' ? '商品' : '用户'} · ${escapeHTML(x.reason)}</div>
+        <span class="status ${x.status === 'pending' ? 'st-pending_pay' : 'st-completed'}">${x.status === 'pending' ? '待处理' : x.status}</span></div>
+      <div style="font-size:12px;color:#666;margin-top:6px">${escapeHTML(x.detail || '无补充')} · 来自 ${escapeHTML(x.reporter_nick)} · ${fmtTime(x.created_at)}</div>
+      ${x.status === 'pending' ? `<div style="display:flex;gap:8px;margin-top:10px">
+        <button class="btn btn-primary btn-sm" onclick="handleReport(${x.id},'handled')">标记已处理</button>
+        <button class="btn btn-ghost btn-sm" onclick="handleReport(${x.id},'resolved')">标记已解决</button></div>` : ''}
+    </div>`).join('') || '<div class="empty">暂无举报</div>';
+  document.getElementById('adminView').classList.add('show'); updateScrollLock();
+}
+async function handleReport(id, status) {
+  const note = prompt('处理说明') || '';
+  try { await api(`/api/admin/reports/${id}`, { method: 'PATCH', body: JSON.stringify({ status, note }) });
+    toast('已处理'); renderAdmin(); } catch (e) { toast(e.message); }
+}
+
+/* ── demo 的页面栈 / 视图切换保留（内存态） ── */
+let pageStack = [];
+function pushPage(p) { pageStack.push(p); }
+function popPage() {
+  const p = pageStack.pop();
+  if (p === 'detail') document.getElementById('detail').classList.remove('show');
+  else if (p === 'profile') document.getElementById('profile').classList.remove('show');
+  else if (p === 'modal') document.getElementById('mask').classList.remove('show');
+  else if (p === 'login') document.getElementById('loginMask').classList.remove('show');
+  else if (p === 'nick') document.getElementById('nickMask').classList.remove('show');
+  else if (p === 'chats') document.getElementById('chats').classList.remove('show');
+  else if (p === 'orders') document.getElementById('orders').classList.remove('show');
+  else if (p === 'admin') document.getElementById('adminView').classList.remove('show');
+  else showProfileMain();
+  updateScrollLock();
+}
+function backFromPage() { popPage(); }
+function resetStack() { pageStack = []; }
+function hideViews(show) {
+  ['profileMain','profileMgmt','profileFavs','profileHist'].forEach(id => {
+    document.getElementById(id).style.display = (id === show) ? '' : 'none';
+  });
+}
+function showProfileMain() { hideViews('profileMain'); syncLoginUI(); addMenuEntries(); }
+function addMenuEntries() {
+  if (document.getElementById('pm_extra')) return;
+  document.getElementById('pm_extra') || document.getElementById('histBtn')
+    .insertAdjacentHTML('afterend',
+      `<div id="pm_extra"></div>`);
+  const box = document.getElementById('pm_extra');
+  box.insertAdjacentHTML('beforeend',
+    `<div class="menu-row" onclick="openChats()"><div><div class="mr-title">✉ 消息中心</div><div class="mr-sub">与卖家的会话</div></div>›</div>
+     <div class="menu-row" onclick="orderDetail=null;document.getElementById('orders').classList.add('show');renderOrders()"><div><div class="mr-title">▤ 订单中心</div><div class="mr-sub">担保交易 / 物流</div></div>›</div>
+     ${session && session.is_admin ? `<div class="menu-row" onclick="renderAdmin()"><div><div class="mr-title">⚖ 举报后台</div><div class="mr-sub">管理员处理举报</div></div>›</div>` : ''}`);
+}
+function syncLoginUI() {
+  document.getElementById('loginEntryBtn').style.display = session ? 'none' : '';
+  document.getElementById('minePublishBtn').style.display = session ? '' : 'none';
+  document.getElementById('logoutBtn').style.display = session ? '' : 'none';
+  document.getElementById('favsBtn').style.display = session ? '' : 'none';
+  document.getElementById('histBtn').style.display = session ? '' : 'none';
+  document.getElementById('nickBtn').style.display = session ? '' : 'none';
+  if (session) {
+    document.getElementById('userBtn').textContent = '👤 ' + session.nick;
+    document.getElementById('userBtn').classList.add('logged');
+    document.getElementById('uname').textContent = session.nick;
+    document.getElementById('uidLine').style.display = '';
+    document.getElementById('uidText').textContent = session.uid;
+  } else {
+    document.getElementById('userBtn').textContent = '👤';
+    document.getElementById('userBtn').classList.remove('logged');
+    document.getElementById('uname').textContent = '未登录';
+    document.getElementById('uidLine').style.display = 'none';
+  }
+}
+function showProfile() { pushPage('profile'); document.getElementById('profile').classList.add('show'); showProfileMain(); updateScrollLock(); }
+function toast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
+}
+function openLogin(hint) {
+  if (hint) toast(hint);
+  loginMode = 'login';
+  document.getElementById('loginTitle').textContent = '登录';
+  document.getElementById('lgSubmit').textContent = '登录';
+  document.getElementById('pwdConfirmField').style.display = 'none';
+  document.getElementById('nickField').style.display = 'none';
+  document.getElementById('lgSwitch').textContent = '没有账号？去注册';
+  pushPage('login');
+  document.getElementById('loginMask').classList.add('show'); updateScrollLock();
+}
+function closeLogin() { document.getElementById('loginMask').classList.remove('show'); updateScrollLock(); }
+
+/* ── demo HTML 兼容桥接（补齐 HTML onclick 引用的函数，BUG-01 阻断级修复） ── */
+function onUserBtn() { showProfile(); }
+function goHome() {
+  ['detail','chats','orders','adminView'].forEach(id => document.getElementById(id).classList.remove('show'));
+  document.getElementById('profile').classList.remove('show');
+  resetStack(); page = 1; catSel.clear(); priceSel = ''; kw = '';
+  document.getElementById('searchInput').value = '';
+  document.getElementById('sortSel').value = '';
+  updateFilterBtn(); render(); window.scrollTo(0, 0);
+}
+function setSort(v) { sortMode = v; page = 1; render(); }
+function toggleFilter() {
+  const p = document.getElementById('filterPanel');
+  p.style.display = p.style.display === 'none' ? '' : 'none';
+}
+function showMgmt() { hideViews('profileMgmt'); renderMyItems(); }
+function showHist() { showHistory(); }
+function hideProfile() {
+  document.getElementById('profile').classList.remove('show');
+  popPage(); render();
+}
+function showMyItems() { hideViews('profileMgmt'); renderMyItems(); }
+function renderFavs() { showFavs(); }
+function loginWeChat() { toast('微信登录：上线后接入微信开放平台'); }
+function previewVid(input) { toast('视频上传：本阶段未开放'); }
+function openNick() {
+  if (!session) { openLogin('修改昵称需先登录'); return; }
+  document.getElementById('nk_nick').value = session.nick;
+  pushPage('nick');
+  document.getElementById('nickMask').classList.add('show');
+}
+async function submitNick() {
+  const nick = document.getElementById('nk_nick').value.trim();
+  if (!nick) { alert('昵称不能为空'); return; }
+  if (nick.length > 12) { alert('昵称最多 12 字'); return; }
+  try {
+    await api('/api/me/nick', { method: 'PATCH', body: JSON.stringify({ nick }) });
+    session.nick = nick;
+    document.getElementById('nickMask').classList.remove('show');
+    popPage();
+    syncLoginUI();
+    toast('昵称已修改');
+  } catch (e) { alert(e.message); }
+}
+function backFromNick() { popPage(); }
+
+/* ── 滚动锁 + 浮动关闭按钮（弹窗/视图打开时显示，Esc 可强关） ── */
+function updateScrollLock() {
+  const open = document.querySelector('.mask.show, .detail.show');
+  document.body.style.overflow = open ? 'hidden' : '';
+}
+function closeAllOverlays() {
+  document.querySelectorAll('.mask.show').forEach(m => m.classList.remove('show'));
+  document.querySelectorAll('.detail.show').forEach(d => d.classList.remove('show'));
+  document.getElementById('profile').classList.remove('show');
+  pageStack = [];
+  updateScrollLock();
+}
+
+/* ── 启动 ── */
+(async function init() {
+  await loadMe();
+  await render();
+  showProfileMain();
+  document.getElementById('searchInput').addEventListener('input', e => { kw = e.target.value; page = 1; render(); });
+  document.getElementById('sortSel').addEventListener('change', e => { sortMode = e.target.value; page = 1; render(); });
+  document.getElementById('mask').addEventListener('click', e => { if (e.target.id === 'mask') backFromPage(); });
+  document.getElementById('loginMask').addEventListener('click', e => { if (e.target.id === 'loginMask') backFromPage(); });
+  document.getElementById('nickMask').addEventListener('click', e => { if (e.target.id === 'nickMask') backFromPage(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') closeAllOverlays(); });
+})();
+</script>
+</body>
+</html>

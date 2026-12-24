@@ -105,6 +105,18 @@ CREATE TABLE IF NOT EXISTS reports (
   created_at  INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_reports_status ON reports(status);
+CREATE TABLE IF NOT EXISTS favorites (
+  user_id     INTEGER NOT NULL REFERENCES users(id),
+  item_id     INTEGER NOT NULL REFERENCES items(id),
+  created_at  INTEGER NOT NULL,
+  PRIMARY KEY (user_id, item_id)
+);
+CREATE TABLE IF NOT EXISTS histories (
+  user_id     INTEGER NOT NULL REFERENCES users(id),
+  item_id     INTEGER NOT NULL REFERENCES items(id),
+  created_at  INTEGER NOT NULL,
+  PRIMARY KEY (user_id, item_id)
+);
 """
 
 ADMIN_PHONE = "13000000000"   # 种子管理员（演示）
@@ -167,9 +179,24 @@ def seed(conn):
     conn.commit()
 
 
+def migrate_legacy(conn):
+    """兼容早期部署可能使用的单数表名，避免切换部署后收藏/历史丢失"""
+    import time
+    for old, new in (("favorite", "favorites"), ("history", "histories")):
+        if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (old,)).fetchone():
+            continue
+        cols = {r["name"] for r in conn.execute(f"PRAGMA table_info({old})")}
+        if not {"user_id", "item_id"} <= cols:
+            continue
+        ts = "created_at" if "created_at" in cols else str(int(time.time()))
+        conn.execute(f"INSERT OR IGNORE INTO {new}(user_id,item_id,created_at)"
+                     f" SELECT user_id,item_id,{ts} FROM {old}")
+
+
 def init_db():
     conn = connect()
     conn.executescript(SCHEMA)
+    migrate_legacy(conn)
     seed(conn)
     conn.commit()
     conn.close()

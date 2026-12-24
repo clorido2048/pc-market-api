@@ -4,15 +4,71 @@
   - 中间件在响应发出前显式 commit，不用「依赖退出时提交」承担写入可见性
   - SQLite check_same_thread=False + WAL + timeout=15
 """
-import time, secrets
-from fastapi import FastAPI, Request, Response, Depends, HTTPException
+import time, secrets, json, os, uuid
+from fastapi import FastAPI, Request, Response, Depends, HTTPException, File, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 import db
 
 app = FastAPI(title="刘转小站 MVP")
+db.init_db()  # 幂等建表 + 种子数据，部署后无需手工初始化
+
+# GitHub Pages 前端跨域访问（必须 allow_credentials，HttpOnly Cookie 才能带上）
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["https://clorido2048.github.io", "http://localhost:8000", "http://127.0.0.1:8000"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+UPLOAD_DIR = os.path.join(BASE_DIR, "uploads")
+STATIC_DIR = os.path.join(BASE_DIR, "static")
+os.makedirs(UPLOAD_DIR, exist_ok=True)
+UPLOAD_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
+UPLOAD_MAX = 5 * 1024 * 1024
 
 SESSION_COOKIE = "sid"
 SESSION_TTL = 7 * 24 * 3600
+
+# 自动分类词典：强词（高置信）优先于泛词，避免「天选4 游戏本 RTX4060」误判为显卡
+CAT_HIGHEST = [
+    ("笔电", ["笔记本", "游戏本", "macbook", "thinkpad", "天选", "拯救者", "轻薄本", "y9000", "笔电"]),
+]
+CAT_STRONG = [
+    ("显卡", ["rtx", "gtx", "rx ", "radeon", "显卡", "4060", "4070", "4080", "4090", "3070", "3080", "3060", "gpu"]),
+    ("主板", ["主板", "b660", "b760", "z790", "x670", "matx", "atx板"]),
+    ("内存条", ["内存条", "ddr4", "ddr5", "内存"]),
+    ("硬盘", ["硬盘", "固态", "ssd", "nvme", "机械盘", "hdd"]),
+    ("电源", ["电源", "w金牌", "w铜牌", "全模组", "半模组"]),
+    ("机箱", ["机箱", "海景房", "侧透"]),
+    ("散热器", ["散热器", "水冷", "风冷", "散热"]),
+    ("显示器", ["显示器", "屏幕", "2k屏", "4k屏", "高刷"]),
+    ("键盘", ["键盘", "机械键盘", "键帽"]),
+    ("鼠标", ["鼠标", "gpw", "电竞鼠"]),
+]
+CAT_WEAK = [
+    ("显卡", ["ti", "super", "显存"]),
+    ("笔电", ["i7", "i9", "r7", "r9", "16g/512g", "轻薄本"]),
+    ("主板", ["m2", "pcie"]),
+    ("内存条", ["3200", "3600", "6000", "16g×2"]),
+    ("硬盘", ["1t", "2t", "512g", "m.2"]),
+    ("电源", ["650w", "750w", "850w", "1000w"]),
+    ("显示器", ["27寸", "24寸", "144hz", "165hz"]),
+]
+
+
+def auto_cat(*texts) -> str:
+    """按名称/型号/描述推断分类；强词优先，泛词兜底，均无则未分类"""
+    s = " ".join(str(t or "").lower() for t in texts)
+    for words in (CAT_HIGHEST, CAT_STRONG, CAT_WEAK):
+        for cat, keys in words:
+            if any(k in s for k in keys):
+                return cat
+    return "未分类"
 
 
 @app.middleware("http")
@@ -82,6 +138,7 @@ def user_dict(u) -> dict:
 class RegisterIn(BaseModel):
     phone: str = Field(pattern=r"^1[3-9]\d{9}$")
     pwd: str = Field(min_length=6)
+    pwd2: str | None = None
     nick: str | None = Field(default=None, max_length=12)
 
 
@@ -101,6 +158,8 @@ class TopupIn(BaseModel):
 @app.post("/api/auth/register")
 def register(body: RegisterIn, request: Request, response: Response,
               conn=Depends(get_db)):
+    if body.pwd2 is not None and body.pwd2 != body.pwd:
+        raise HTTPException(400, "两次密码不一致")
     if conn.execute("SELECT 1 FROM users WHERE phone=?", (body.phone,)).fetchone():
         raise HTTPException(409, "该手机号已注册，直接登录")
     h, s = db.hash_pwd(body.pwd)
@@ -161,12 +220,44 @@ def topup(body: TopupIn, u=Depends(require_user), conn=Depends(get_db)):
     return {"ok": True, "balance": row["balance"]}
 
 
-# ── 商品（第②步：私信挂在商品上；读公开） ──
+# ── 商品（发布 / 编辑 / 上下架 / 删除 / 图片上传 / 收藏 / 历史） ──
 def item_dict(r) -> dict:
+    """统一商品序列化：补 seller.id 供前端过滤「我的发布」与卖家档案"""
+    imgs = r["imgs"]
+    try:
+        imgs = json.loads(imgs) if isinstance(imgs, str) else (imgs or [])
+    except Exception:
+        imgs = []
     return {"id": r["id"], "name": r["name"], "model": r["model"], "cond": r["cond"],
-            "cat": r["cat"], "price": r["price"], "desc": r["desc"], "status": r["status"],
-            "views": r["views"],
-            "seller": {"uid": r["s_uid"], "nick": r["s_nick"]} if r["s_uid"] else None}
+            "cat": r["cat"], "price": r["price"], "desc": r["desc"], "imgs": imgs,
+            "status": r["status"], "views": r["views"], "seller_id": r["seller_id"],
+            "seller": {"id": r["seller_id"], "uid": r["s_uid"], "nick": r["s_nick"]}
+            if r["s_uid"] else None}
+
+
+ITEM_SELECT = ("SELECT i.*, u.uid AS s_uid, u.nick AS s_nick FROM items i"
+               " LEFT JOIN users u ON u.id=i.seller_id")
+
+
+def parse_imgs(imgs) -> list[str]:
+    """只允许站内上传路径或 http(s) 链接，避免 javascript: 等危险协议"""
+    if imgs is None:
+        return []
+    if isinstance(imgs, str):
+        try:
+            imgs = json.loads(imgs)
+        except Exception:
+            imgs = [imgs]
+    if not isinstance(imgs, list):
+        raise HTTPException(400, "图片格式不正确")
+    out = []
+    for u in imgs[:9]:
+        if not isinstance(u, str):
+            continue
+        if not (u.startswith("/uploads/") or u.startswith("https://") or u.startswith("http://")):
+            raise HTTPException(400, "图片地址不合法")
+        out.append(u)
+    return out
 
 
 class ItemIn(BaseModel):
@@ -176,39 +267,175 @@ class ItemIn(BaseModel):
     cat: str | None = None
     price: float = Field(ge=0)
     desc: str | None = Field(default=None, max_length=500)
+    imgs: list[str] | None = None
+
+
+class ItemPatchIn(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=60)
+    model: str | None = None
+    cond: str | None = None
+    cat: str | None = None
+    price: float | None = Field(default=None, ge=0)
+    desc: str | None = None
+    imgs: list[str] | None = None
+
+
+@app.post("/api/items/upload")
+def upload_image(u=Depends(require_user), file: UploadFile = File(...)):
+    """图片上传：登录可传，白名单扩展名 + 5MB 限制 + 文件头校验"""
+    ext = os.path.splitext(file.filename or "")[1].lower()
+    if ext not in UPLOAD_EXTS:
+        raise HTTPException(400, "仅支持 PNG/JPG/WEBP/GIF 图片")
+    data = file.file.read(UPLOAD_MAX + 1)
+    if len(data) > UPLOAD_MAX:
+        raise HTTPException(400, "图片不能超过 5MB")
+    magic = {
+        ".png": b"\x89PNG\r\n\x1a\n", ".jpg": b"\xff\xd8\xff",
+        ".jpeg": b"\xff\xd8\xff", ".gif": b"GIF8", ".webp": b"RIFF",
+    }[ext]
+    if not data.startswith(magic):
+        raise HTTPException(400, "文件内容不是有效图片")
+    name = uuid.uuid4().hex + ext
+    with open(os.path.join(UPLOAD_DIR, name), "wb") as f:
+        f.write(data)
+    return {"ok": True, "url": "/uploads/" + name}
 
 
 @app.post("/api/items")
 def publish_item(body: ItemIn, u=Depends(require_user), conn=Depends(get_db)):
-    """发布商品（写需归属校验：任意登录用户可发布，seller_id=当前用户）"""
+    """发布商品：未指定分类时按名称/型号/描述自动分类"""
+    cat = body.cat or auto_cat(body.name, body.model, body.desc)
+    imgs = parse_imgs(body.imgs)
     cur = conn.execute(
-        "INSERT INTO items(seller_id,name,model,cond,cat,price,desc,created_at)"
-        " VALUES(?,?,?,?,?,?,?,?)",
-        (u["id"], body.name, body.model, body.cond, body.cat, body.price, body.desc,
-         int(time.time())))
-    return {"ok": True, "id": cur.lastrowid}
+        "INSERT INTO items(seller_id,name,model,cond,cat,price,desc,imgs,created_at)"
+        " VALUES(?,?,?,?,?,?,?,?,?)",
+        (u["id"], body.name, body.model, body.cond, cat, body.price, body.desc,
+         json.dumps(imgs, ensure_ascii=False), int(time.time())))
+    return {"ok": True, "id": cur.lastrowid, "cat": cat}
 
 
 @app.get("/api/items")
-def list_items(keyword: str = "", conn=Depends(get_db)):
-    """公开列表：在售商品 + 卖家信息，可按关键字过滤"""
-    rows = conn.execute(
-        "SELECT i.*, u.uid AS s_uid, u.nick AS s_nick FROM items i"
-        " JOIN users u ON u.id=i.seller_id WHERE i.status='on'"
-        + ((" AND (i.name||i.model||i.desc) LIKE ?" if keyword else "")),
-        ((f"%{keyword}%",) if keyword else ())).fetchall()
+def list_items(keyword: str = "", mine: int = 0, u=Depends(current_user), conn=Depends(get_db)):
+    """公开列表：在售商品；mine=1 时返回当前用户全部商品（含下架）供管理"""
+    sql = ITEM_SELECT + " WHERE "
+    args = []
+    if mine:
+        if not u:
+            raise HTTPException(401, "未登录")
+        sql += "i.seller_id=?"
+        args.append(u["id"])
+    else:
+        sql += "i.status='on'"
+    if keyword:
+        sql += " AND (i.name||i.model||i.desc) LIKE ?"
+        args.append(f"%{keyword}%")
+    sql += " ORDER BY i.id DESC" if mine else " ORDER BY i.id DESC"
+    rows = conn.execute(sql, args).fetchall()
     return {"items": [item_dict(r) for r in rows]}
 
 
 @app.get("/api/items/{item_id}")
-def get_item(item_id: int, conn=Depends(get_db)):
-    row = conn.execute(
-        "SELECT i.*, u.uid AS s_uid, u.nick AS s_nick FROM items i"
-        " JOIN users u ON u.id=i.seller_id WHERE i.id=?", (item_id,)).fetchone()
+def get_item(item_id: int, request: Request, conn=Depends(get_db)):
+    u = current_user(request, conn)
+    row = conn.execute(ITEM_SELECT + " WHERE i.id=?", (item_id,)).fetchone()
     if not row:
         raise HTTPException(404, "商品不存在")
+    # 下架商品仅作者与管理员可访问，匿名/他人一律 404
+    if row["status"] != "on" and (not u or (row["seller_id"] != u["id"] and not u["is_admin"])):
+        raise HTTPException(404, "商品已下架")
     conn.execute("UPDATE items SET views=views+1 WHERE id=?", (item_id,))
     return item_dict(row)
+
+
+@app.patch("/api/items/{item_id}")
+def patch_item(item_id: int, body: ItemPatchIn, u=Depends(require_user), conn=Depends(get_db)):
+    row = conn.execute("SELECT * FROM items WHERE id=?", (item_id,)).fetchone()
+    if not row:
+        raise HTTPException(404, "商品不存在")
+    if row["seller_id"] != u["id"]:
+        raise HTTPException(403, "只能编辑自己发布的商品")
+    fields = {}
+    for k in ("name", "model", "cond", "cat", "price", "desc"):
+        v = getattr(body, k)
+        if v is not None:
+            fields[k] = v
+    if body.imgs is not None:
+        fields["imgs"] = json.dumps(parse_imgs(body.imgs), ensure_ascii=False)
+    if fields:
+        sets = ", ".join(f"{k}=?" for k in fields)
+        conn.execute(f"UPDATE items SET {sets} WHERE id=?", (*fields.values(), item_id))
+    return {"ok": True, "id": item_id}
+
+
+@app.post("/api/items/{item_id}/toggle")
+def toggle_item(item_id: int, u=Depends(require_user), conn=Depends(get_db)):
+    row = conn.execute("SELECT * FROM items WHERE id=?", (item_id,)).fetchone()
+    if not row:
+        raise HTTPException(404, "商品不存在")
+    if row["seller_id"] != u["id"]:
+        raise HTTPException(403, "只能上下架自己发布的商品")
+    status = "off" if row["status"] == "on" else "on"
+    conn.execute("UPDATE items SET status=? WHERE id=?", (status, item_id))
+    return {"ok": True, "status": status}
+
+
+@app.delete("/api/items/{item_id}")
+def delete_item(item_id: int, u=Depends(require_user), conn=Depends(get_db)):
+    row = conn.execute("SELECT * FROM items WHERE id=?", (item_id,)).fetchone()
+    if not row:
+        raise HTTPException(404, "商品不存在")
+    if row["seller_id"] != u["id"]:
+        raise HTTPException(403, "只能删除自己发布的商品")
+    if conn.execute("SELECT 1 FROM orders WHERE item_id=? LIMIT 1", (item_id,)).fetchone():
+        raise HTTPException(409, "该商品存在交易订单，不能删除")
+    conn.execute("DELETE FROM favorites WHERE item_id=?", (item_id,))
+    conn.execute("DELETE FROM histories WHERE item_id=?", (item_id,))
+    conn.execute("DELETE FROM items WHERE id=?", (item_id,))
+    return {"ok": True}
+
+
+@app.get("/api/favorites")
+def list_favorites(u=Depends(require_user), conn=Depends(get_db)):
+    rows = conn.execute(
+        ITEM_SELECT + " JOIN favorites f ON f.item_id=i.id AND f.user_id=?"
+        " ORDER BY f.created_at DESC",
+        (u["id"],)).fetchall()
+    return {"items": [item_dict(r) for r in rows]}
+
+
+@app.post("/api/favorites/{item_id}")
+def add_favorite(item_id: int, u=Depends(require_user), conn=Depends(get_db)):
+    if not conn.execute("SELECT 1 FROM items WHERE id=?", (item_id,)).fetchone():
+        raise HTTPException(404, "商品不存在")
+    conn.execute("INSERT OR IGNORE INTO favorites(user_id,item_id,created_at) VALUES(?,?,?)",
+                 (u["id"], item_id, int(time.time())))
+    return {"ok": True}
+
+
+@app.delete("/api/favorites/{item_id}")
+def del_favorite(item_id: int, u=Depends(require_user), conn=Depends(get_db)):
+    conn.execute("DELETE FROM favorites WHERE user_id=? AND item_id=?", (u["id"], item_id))
+    return {"ok": True}
+
+
+@app.get("/api/history")
+def list_history(u=Depends(require_user), conn=Depends(get_db)):
+    rows = conn.execute(
+        ITEM_SELECT + " JOIN histories h ON h.item_id=i.id AND h.user_id=?"
+        " ORDER BY h.created_at DESC LIMIT 30",
+        (u["id"],)).fetchall()
+    return {"items": [item_dict(r) for r in rows]}
+
+
+@app.api_route("/api/history/{item_id}", methods=["GET", "POST"])
+def add_history(item_id: int, u=Depends(require_user), conn=Depends(get_db)):
+    if not conn.execute("SELECT 1 FROM items WHERE id=?", (item_id,)).fetchone():
+        raise HTTPException(404, "商品不存在")
+    conn.execute(
+        "INSERT INTO histories(user_id,item_id,created_at) VALUES(?,?,?)"
+        " ON CONFLICT(user_id,item_id) DO UPDATE SET created_at=excluded.created_at",
+        (u["id"], item_id, int(time.time())))
+    return {"ok": True}
 
 
 # ── 私信会话（第②步：越权是第一优先级） ──
@@ -409,6 +636,8 @@ def get_order_api(oid: int, u=Depends(require_user), conn=Depends(get_db)):
     o = get_order(conn, oid)
     if not o:
         raise HTTPException(404, "订单不存在")
+    if o["buyer_id"] != u["id"] and o["seller_id"] != u["id"] and not u["is_admin"]:
+        raise HTTPException(403, "无权查看他人订单")
     out = auto_confirm_if_expired(conn, o)
     if out:
         return {"order": out, "auto_confirmed": True}
@@ -642,6 +871,12 @@ def handle_report(rid: int, body: ReportHandleIn, u=Depends(require_admin),
 @app.get("/api/health")
 def health():
     return {"ok": True, "step": 5}
+
+
+# 静态资源（上传图片 + 根路径前端，须放在所有 API 路由之后）
+app.mount("/uploads", StaticFiles(directory=UPLOAD_DIR), name="uploads")
+if os.path.isdir(STATIC_DIR):
+    app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")
 
 
 if __name__ == "__main__":
