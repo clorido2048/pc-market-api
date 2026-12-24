@@ -677,14 +677,16 @@
   <div class="modal" style="width:360px">
     <h3 id="loginTitle">登录</h3>
     <div class="login-hint" id="loginHint">请先登录</div>
-    <div class="field"><label>手机号</label><input id="lg_phone" inputmode="numeric" maxlength="11" placeholder="11 位手机号" autocomplete="off"></div>
+    <form id="loginForm" autocomplete="off" onsubmit="loginSubmit(); return false;">
+    <div class="field"><label>手机号</label><input id="lg_phone" inputmode="numeric" maxlength="11" placeholder="11 位手机号" autocomplete="username"></div>
     <div class="field" id="nickField" style="display:none"><label>昵称（自选，随时可改；ID 随账号生成不可改）</label><input id="lg_nick" maxlength="12" placeholder="如：矿海老玩家" autocomplete="off"></div>
-    <div class="field" id="pwdField"><label>密码</label><input id="lg_pwd" type="password" placeholder="6 位以上" autocomplete="new-password"></div>
+    <div class="field" id="pwdField"><label>密码</label><input id="lg_pwd" type="password" placeholder="6 位以上" autocomplete="current-password"></div>
     <div class="field" id="pwdConfirmField" style="display:none"><label>确认密码</label><input id="lg_pwd2" type="password" placeholder="再输一次" autocomplete="new-password"></div>
     <div class="modal-actions">
-      <button class="btn btn-ghost" onclick="backFromPage()">取消</button>
-      <button class="btn btn-primary" id="lgSubmit" style="width:100%" onclick="loginSubmit()">登录</button>
+      <button type="button" class="btn btn-ghost" onclick="backFromPage()">取消</button>
+      <button type="submit" class="btn btn-primary" id="lgSubmit" style="width:100%">登录</button>
     </div>
+    </form>
     <div style="text-align:center;margin-top:12px;font-size:13px;color:#666">
       <span id="lgSwitch" onclick="switchMode()">没有账号？去注册</span>
     </div>
@@ -699,12 +701,14 @@
 <div class="mask" id="nickMask">
   <div class="modal" style="width:360px">
     <h3>修改昵称</h3>
+    <form autocomplete="off" onsubmit="submitNick(); return false;">
     <div class="field"><label>新昵称（1-12 字）</label><input id="nk_nick" maxlength="12" placeholder="输入新昵称" autocomplete="off"></div>
     <div id="nk_info" style="font-size:12px;color:#999;margin-bottom:10px"></div>
     <div class="modal-actions">
-      <button class="btn btn-ghost" onclick="backFromNick()">取消</button>
-      <button class="btn btn-primary" onclick="submitNick()">确定</button>
+      <button type="button" class="btn btn-ghost" onclick="backFromNick()">取消</button>
+      <button type="submit" class="btn btn-primary">确定</button>
     </div>
+    </form>
   </div>
 </div>
 
@@ -763,6 +767,7 @@ function switchMode() {
   document.getElementById('lgSubmit').textContent = loginMode === 'login' ? '登录' : '注册';
   document.getElementById('pwdConfirmField').style.display = loginMode === 'register' ? '' : 'none';
   document.getElementById('nickField').style.display = loginMode === 'register' ? '' : 'none';
+  document.getElementById('lg_pwd').setAttribute('autocomplete', loginMode === 'login' ? 'current-password' : 'new-password');
   document.getElementById('lgSwitch').textContent = loginMode === 'login' ? '没有账号？去注册' : '已有账号？去登录';
 }
 async function loginSubmit() {
@@ -1668,6 +1673,7 @@ function openLogin(hint) {
   if (hint) toast(hint);
   clearLoginForm();
   setLoginSecretMode(true);
+  document.getElementById('lg_pwd').setAttribute('autocomplete', 'current-password');
   loginMode = 'login';
   document.getElementById('loginTitle').textContent = '登录';
   document.getElementById('lgSubmit').textContent = '登录';
