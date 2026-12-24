@@ -329,8 +329,11 @@
   .topbar .btn-sm { height:34px; }
   .d-seller { font-family:ui-monospace,Menlo,Consolas,monospace; font-size:11px; color:#666; }
 
-  /* 消息列表：会话卡片 */
-  #chatList { padding:14px; max-width:480px; margin:0 auto; }
+  /* 消息列表：会话卡片（撑满页面宽度，左右留 16px 不贴边） */
+  #chatList {
+    padding:14px 16px 20px; width:100%; box-sizing:border-box;
+    max-width:480px; margin:0 auto; flex:1; min-height:0; overflow-y:auto;
+  }
   .conv-card {
     background:#FFFDF6; border:2px solid #111; border-radius:14px;
     box-shadow:3px 3px 0 #111; padding:12px 14px; margin-bottom:12px;
