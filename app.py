@@ -46,7 +46,9 @@ def publish_event(user_ids, payload):
 
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-UPLOAD_DIR = os.path.join(BASE_DIR, "uploads")
+# 与 db.py 保持一致：DATA_DIR 指向持久卷，图片也放进卷里，重新部署不会丢
+DATA_DIR = os.environ.get("DATA_DIR") or os.path.join(BASE_DIR, "data")
+UPLOAD_DIR = os.path.join(DATA_DIR, "uploads")
 STATIC_DIR = os.path.join(BASE_DIR, "static")
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 UPLOAD_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif"}

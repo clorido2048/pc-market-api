@@ -2,7 +2,9 @@
 import os, sqlite3, secrets, hashlib, hmac
 
 BASE = os.path.dirname(os.path.abspath(__file__))
-DB_PATH = os.path.join(BASE, "data", "market.db")
+# DATA_DIR 指向持久卷（Railway 上设为 /data），本地默认仍是 ./data，保证部署后数据不丢
+DATA_DIR = os.environ.get("DATA_DIR") or os.path.join(BASE, "data")
+DB_PATH = os.path.join(DATA_DIR, "market.db")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
