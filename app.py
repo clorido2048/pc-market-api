@@ -30,10 +30,44 @@ SSE_QUEUES = {}   # user_id -> set[asyncio.Queue]
 MAIN_LOOP = None
 
 
+# ── 聊天记录保留策略：服务端只留最近 N 天，更早的由用户浏览器本地保存 ──
+# 可用环境变量覆盖：MSG_RETENTION_DAYS=7（0 表示永不清理）、MSG_CLEAN_INTERVAL=3600（清理间隔秒）
+MSG_RETENTION_DAYS = int(os.environ.get("MSG_RETENTION_DAYS", "7") or 0)
+MSG_CLEAN_INTERVAL = max(60, int(os.environ.get("MSG_CLEAN_INTERVAL", "3600") or 3600))
+
+
+def purge_old_messages() -> int:
+    """删除超过保留期的聊天消息；会话与用户本地缓存不受影响"""
+    if MSG_RETENTION_DAYS <= 0:
+        return 0
+    cutoff = int(time.time()) - MSG_RETENTION_DAYS * 86400
+    conn = db.connect()
+    try:
+        cur = conn.execute("DELETE FROM messages WHERE created_at < ?", (cutoff,))
+        conn.commit()
+        return cur.rowcount or 0
+    finally:
+        conn.close()
+
+
+async def _cleanup_messages_loop():
+    """启动时清一次，之后按间隔定期清理过期消息"""
+    while True:
+        try:
+            n = await asyncio.to_thread(purge_old_messages)
+            if n:
+                print(f"[cleanup] 已清理 {n} 条过期聊天消息（服务端保留 {MSG_RETENTION_DAYS} 天）")
+        except Exception as e:  # noqa: BLE001
+            print(f"[cleanup] 清理失败：{e}")
+        await asyncio.sleep(MSG_CLEAN_INTERVAL)
+
+
 @app.on_event("startup")
 async def _capture_main_loop():
     global MAIN_LOOP
     MAIN_LOOP = asyncio.get_running_loop()
+    if MSG_RETENTION_DAYS > 0:
+        asyncio.create_task(_cleanup_messages_loop())
 
 
 def publish_event(user_ids, payload):
@@ -567,6 +601,12 @@ def get_messages(conv_id: int, u=Depends(require_user), conn=Depends(get_db)):
                           "sender_nick": r["sender_nick"], "content": r["content"],
                           "kind": r["kind"], "read_at": r["read_at"],
                           "created_at": r["created_at"]} for r in rows]}
+
+
+@app.get("/api/chat/retention")
+def chat_retention(u=Depends(require_user)):
+    """告诉前端服务端保留天数，用于提示与本地缓存策略"""
+    return {"days": MSG_RETENTION_DAYS}
 
 
 @app.post("/api/conversations/{conv_id}/messages")
