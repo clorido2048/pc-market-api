@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content">
 <title>刘转小站 · Demo</title>
 <!-- BUG-10：内联像素风 favicon，消除 /favicon.ico 404 -->
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'%3E%3Crect x='1' y='1' width='14' height='10' fill='%23111'/%3E%3Crect x='2' y='2' width='12' height='8' fill='%23D8F24A'/%3E%3Crect x='4' y='4' width='6' height='1' fill='%23111'/%3E%3Crect x='4' y='6' width='4' height='1' fill='%23111'/%3E%3Crect x='7' y='11' width='2' height='2' fill='%23111'/%3E%3Crect x='5' y='13' width='6' height='2' fill='%23111'/%3E%3C/svg%3E">
@@ -651,7 +651,7 @@
     <button class="chat-del-btn" id="chatDelBtn" onclick="clearLocalChat()" title="清空本机聊天记录" aria-label="清空本机聊天记录">
       <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>
     </button>
-    <input id="msgInput" placeholder="输入消息…" style="flex:1;height:38px;border:1px solid #d9dade;border-radius:19px;padding:0 14px;font-size:13px;outline:none" onkeydown="if(event.key==='Enter')sendMsg()">
+    <input id="msgInput" placeholder="输入消息…" style="flex:1;height:38px;border:1px solid #d9dade;border-radius:19px;padding:0 14px;font-size:16px;outline:none" onkeydown="if(event.key==='Enter')sendMsg()">
     <button class="btn btn-primary btn-sm" onclick="sendMsg()">发送</button>
   </div>
 </div>
@@ -1218,6 +1218,7 @@ async function openConv(id, fromProduct) {
   const c = chatList.find(x => x.id === id);
   document.getElementById('ct_title').textContent = c ? c.item_name : '';
   document.getElementById('chatThread').classList.add('show');
+  syncChatViewport();
   if (!fromProduct) document.getElementById('chats').classList.remove('show');
   const local = loadLocalMsgs(id);
   const r = await api('/api/conversations/' + id + '/messages');
@@ -1228,14 +1229,59 @@ async function openConv(id, fromProduct) {
   startRealtime(); startChatPolling();
   renderMsgs(true); renderChatList();
   syncTabbar();
+  syncChatViewport();
 }
 function backToChatList() {
   convId = null;
   chatAtBottom = true; pendingNew = 0; hideNewMsgTip();
   document.getElementById('chatThread').classList.remove('show');
   if (!convFromProduct) document.getElementById('chats').classList.add('show');
+  syncChatViewport();
   renderChatList();
   syncTabbar();
+}
+/* ── 聊天页软键盘适配 ──
+ * 键盘弹出时浏览器会缩小可视视口（iOS 还可能把整页往上顶）。
+ * 让聊天页高度始终等于可视视口，只压缩中间消息区，顶栏和输入栏都留在屏幕内；
+ * 视口变化后再滚到最新消息，保证输入时最新一条不被键盘挡住。 */
+let chatVpTimerA = null, chatVpTimerB = null;
+function syncChatViewport() {
+  const el = document.getElementById('chatThread');
+  if (!el) return;
+  const vv = window.visualViewport;
+  if (!el.classList.contains('show') || !vv) {
+    el.style.top = ''; el.style.bottom = ''; el.style.height = '';
+    return;
+  }
+  const top = Math.max(0, vv.offsetTop || 0);
+  el.style.top = top + 'px';
+  el.style.bottom = 'auto';
+  el.style.height = Math.round(vv.height) + 'px';
+}
+function keepLatestVisible() {
+  const el = document.getElementById('chatThread');
+  const box = document.getElementById('msgBox');
+  if (!el || !box || !el.classList.contains('show')) return;
+  if (!chatAtBottom) return;
+  box.scrollTop = box.scrollHeight;
+}
+function onChatViewportChange() {
+  const el = document.getElementById('chatThread');
+  if (!el || !el.classList.contains('show')) return;
+  syncChatViewport();
+  keepLatestVisible();
+  /* 键盘弹出/收起有动画，分两次再贴底，避免停在中间 */
+  clearTimeout(chatVpTimerA); clearTimeout(chatVpTimerB);
+  chatVpTimerA = setTimeout(() => { syncChatViewport(); keepLatestVisible(); }, 120);
+  chatVpTimerB = setTimeout(() => { syncChatViewport(); keepLatestVisible(); }, 320);
+}
+function onMsgInputFocus() {
+  if (!convId) return;
+  chatAtBottom = true; pendingNew = 0; hideNewMsgTip();
+  requestAnimationFrame(() => {
+    syncChatViewport(); keepLatestVisible();
+    setTimeout(() => { syncChatViewport(); keepLatestVisible(); }, 300);
+  });
 }
 function showNewMsgTip() {
   const tip = document.getElementById('newMsgTip');
@@ -1681,6 +1727,7 @@ function updateScrollLock() {
   const open = document.querySelector('.mask.show, .detail.show');
   document.body.style.overflow = open ? 'hidden' : '';
   syncTabbar();
+  syncChatViewport();
 }
 function closeAllOverlays() {
   document.querySelectorAll('.mask.show').forEach(m => m.classList.remove('show'));
@@ -1701,6 +1748,13 @@ function closeAllOverlays() {
   document.getElementById('loginMask').addEventListener('click', e => { if (e.target.id === 'loginMask') backFromPage(); });
   document.getElementById('nickMask').addEventListener('click', e => { if (e.target.id === 'nickMask') backFromPage(); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') closeAllOverlays(); });
+  /* 软键盘/可视视口变化时让聊天页贴合可见区域，并保持最新消息可见 */
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', onChatViewportChange);
+    window.visualViewport.addEventListener('scroll', onChatViewportChange);
+  }
+  window.addEventListener('orientationchange', () => setTimeout(onChatViewportChange, 250));
+  document.getElementById('msgInput').addEventListener('focus', onMsgInputFocus);
 })();
 </script>
 </body>
